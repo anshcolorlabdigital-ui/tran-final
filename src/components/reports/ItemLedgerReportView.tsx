@@ -42,6 +42,9 @@ export const ItemLedgerReportView: React.FC = () => {
     refreshKey,
     selectedLedgerItemId,
     setSelectedLedgerItemId,
+    openSaleForEdit,
+    openPurchaseForEdit,
+    openSelfUseForEdit,
     showToast,
     showAlert
   } = useApp();
@@ -399,19 +402,19 @@ export const ItemLedgerReportView: React.FC = () => {
     };
   }, [activeItem, itemSummary]);
 
-  // Open Document Detail Modal on click
+  // Navigate directly to Transaction Edit Mode on click
   const handleOpenDocDetail = (entry: ItemLedgerEntry) => {
     if (entry.type === 'SALE') {
       const foundSale = entry.saleDoc || sales.find(s => s.billNo === entry.refNo || s.id === entry.refNo);
-      if (foundSale) setSelectedSaleDetail(foundSale);
+      if (foundSale) openSaleForEdit(foundSale.id);
       else showAlert(`Sale Invoice "${entry.refNo}" details not found.`, 'Invoice Detail', 'info');
     } else if (entry.type === 'PURCHASE') {
       const foundPurch = entry.purchaseDoc || purchases.find(p => p.billNo === entry.refNo || p.id === entry.refNo);
-      if (foundPurch) setSelectedPurchaseDetail(foundPurch);
+      if (foundPurch) openPurchaseForEdit(foundPurch.id);
       else showAlert(`Purchase Bill "${entry.refNo}" details not found.`, 'Purchase Detail', 'info');
     } else if (entry.type === 'SELF_USE') {
       const foundSu = entry.selfUseDoc || selfUses.find(su => su.billNo === entry.refNo || su.id === entry.refNo);
-      if (foundSu) setSelectedSelfUseDetail(foundSu);
+      if (foundSu) openSelfUseForEdit(foundSu.id);
       else showAlert(`Self-Use Entry "${entry.refNo}" details not found.`, 'Self-Use Detail', 'info');
     }
   };

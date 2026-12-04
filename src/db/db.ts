@@ -698,6 +698,15 @@ class DatabaseService {
 
   public saveSupplier(supplier: Supplier): void {
     const suppliers = this.getSuppliers();
+    // If this supplier is set as Default QR/UPI, unset on all others
+    if (supplier.isDefaultQr) {
+      suppliers.forEach(s => {
+        if (s.id !== supplier.id && s.isDefaultQr) {
+          s.isDefaultQr = false;
+          this.pushDocToFirestore('suppliers', s.id, s);
+        }
+      });
+    }
     const index = suppliers.findIndex(s => s.id === supplier.id);
     if (index >= 0) {
       suppliers[index] = supplier;
@@ -1340,6 +1349,39 @@ class DatabaseService {
       this.pushDocToFirestore('party_logs', logRecord.id, logRecord);
     }
 
+    // Credit UPI amount from Sale to selected/default Supplier Ledger
+    const upiLogId = `log-sale-upi-${sale.id}`;
+    const existingSupplierLogs = this.getSupplierLogs();
+    const hadOldUpiLog = existingSupplierLogs.some(l => l.id === upiLogId);
+    const cleanedSupplierLogs = existingSupplierLogs.filter(l => l.id !== upiLogId);
+    if (hadOldUpiLog) {
+      this.deleteDocFromFirestore('supplier_logs', upiLogId);
+    }
+
+    const upiAmount = Number(sale.recdUpi) || 0;
+    if (upiAmount > 0 && sale.upiSupplierId) {
+      const upiSup = this.getSupplierById(sale.upiSupplierId);
+      const upiSupplierLog: SupplierLog = {
+        id: upiLogId,
+        supplierId: sale.upiSupplierId,
+        supplierName: sale.upiSupplierName || upiSup?.name || 'Supplier',
+        date: sale.billDate,
+        type: 'PAYMENT',
+        refNo: sale.billNo,
+        totalAmount: 0,
+        paidAmount: upiAmount,
+        balanceChange: -Math.abs(upiAmount),
+        paymentMode: 'UPI',
+        notes: `UPI Received on Sale Bill ${sale.billNo} (${sale.partyName})`,
+        createdAt: sale.createdAt || new Date().toISOString()
+      };
+      cleanedSupplierLogs.push(upiSupplierLog);
+      this.set(STORAGE_KEYS.SUPPLIER_LOGS, cleanedSupplierLogs);
+      this.pushDocToFirestore('supplier_logs', upiSupplierLog.id, upiSupplierLog);
+    } else if (hadOldUpiLog) {
+      this.set(STORAGE_KEYS.SUPPLIER_LOGS, cleanedSupplierLogs);
+    }
+
     this.notify();
   }
 
@@ -1360,6 +1402,13 @@ class DatabaseService {
         !(l.type === 'SALE' && (l.id === `log-sale-${sale.id}` || l.refNo === sale.billNo))
       );
       this.set(STORAGE_KEYS.PARTY_LOGS, remainingLogs);
+
+      const upiLogId = `log-sale-upi-${sale.id}`;
+      const supLogs = this.getSupplierLogs();
+      if (supLogs.some(l => l.id === upiLogId)) {
+        this.deleteDocFromFirestore('supplier_logs', upiLogId);
+        this.set(STORAGE_KEYS.SUPPLIER_LOGS, supLogs.filter(l => l.id !== upiLogId));
+      }
     }
 
     this.notify();

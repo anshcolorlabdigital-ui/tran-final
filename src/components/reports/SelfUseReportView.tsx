@@ -7,7 +7,7 @@ import { Download, Printer } from 'lucide-react';
 import { SearchableSelect, SearchableSelectOption } from '../common/SearchableSelect';
 
 export const SelfUseReportView: React.FC = () => {
-  const { refreshKey } = useApp();
+  const { refreshKey, openSelfUseForEdit } = useApp();
 
   const selfUses = useMemo(() => db.getSelfUses(), [refreshKey]);
   const items = useMemo(() => db.getItems(), [refreshKey]);
@@ -261,7 +261,24 @@ export const SelfUseReportView: React.FC = () => {
                                     fontFamily: 'monospace'
                                   }}
                                 >
-                                  {su.billNo}
+                                  <button
+                                    type="button"
+                                    onClick={() => openSelfUseForEdit(su.id)}
+                                    style={{
+                                      background: 'transparent',
+                                      border: 'none',
+                                      color: '#002B99',
+                                      fontWeight: 900,
+                                      textDecoration: 'underline',
+                                      cursor: 'pointer',
+                                      padding: 0,
+                                      textAlign: 'left',
+                                      fontFamily: 'monospace'
+                                    }}
+                                    title="Click to open and edit this Self-Use Voucher"
+                                  >
+                                    {su.billNo}
+                                  </button>
                                 </td>
                                 <td
                                   rowSpan={su.items.length}

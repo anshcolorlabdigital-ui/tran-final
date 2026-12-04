@@ -21,6 +21,8 @@ interface DraftOrderItem {
   itemId: string;
   itemName: string;
   qty: number;
+  supplierId: string;
+  supplierName: string;
 }
 
 export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
@@ -59,9 +61,8 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
       const suppliers = db.getSuppliers().filter(s => s.isActive !== false);
       setItemsList(items);
       setSuppliersList(suppliers);
-      if (suppliers.length > 0 && !supplierId) {
-        setSupplierId(suppliers[0].id);
-      }
+      // Default supplier is nothing (blank) so user or item auto-detection selects it
+      setSupplierId('');
       setTimeout(() => {
         itemSearchRef.current?.focus();
       }, 50);
@@ -100,6 +101,11 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
     const item = itemsList.find(i => i.id === currentItemId);
     if (!item) return;
 
+    // Auto-detect item's linked supplier; fallback to top selected supplier
+    const resolvedSupId = item.supplierId || supplierId || '';
+    const resolvedSup = suppliersList.find(s => s.id === resolvedSupId);
+    const resolvedSupName = resolvedSup?.name || item.supplierName || 'Unassigned Supplier';
+
     setDraftItems(prev => [
       ...prev,
       {
@@ -107,7 +113,9 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
         sno: item.sno || '',
         itemId: item.id,
         itemName: item.name,
-        qty
+        qty,
+        supplierId: resolvedSupId,
+        supplierName: resolvedSupName
       }
     ]);
 
@@ -124,51 +132,76 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
   };
 
   const handleSaveOrder = () => {
-    if (!supplierId) {
-      showToast('Please select a supplier', 'error');
-      return;
-    }
     if (draftItems.length === 0) {
       showToast('Please add at least one item to the order', 'error');
       return;
     }
 
-    const supplier = suppliersList.find(s => s.id === supplierId);
-    const orderNumber = StockEngine.getNextBillNumber('ORDER');
+    // Check if any item is missing a supplier and no fallback supplier is selected
+    const unresolvedItems = draftItems.filter(d => !d.supplierId && !supplierId);
+    if (unresolvedItems.length > 0) {
+      showToast(`Please select a supplier for unassigned item "${unresolvedItems[0].itemName}"`, 'error');
+      return;
+    }
 
-    const orderItems: OrderItem[] = draftItems.map(d => ({
-      id: `ord-item-${Date.now()}-${Math.random()}`,
-      sno: d.sno,
-      itemId: d.itemId,
-      itemName: d.itemName,
-      orderedQty: d.qty,
-      receivedQty: 0,
-      supplierId: supplier?.id,
-      supplierName: supplier?.name,
-      orderDate,
-      status: 'ORDERED'
-    }));
+    // Group draftItems by supplierId so each supplier gets its own distinct order
+    const groupedBySupplier = new Map<string, { supplierName: string; items: DraftOrderItem[] }>();
+    draftItems.forEach(d => {
+      const effectiveSupId = d.supplierId || supplierId;
+      const effectiveSup = suppliersList.find(s => s.id === effectiveSupId);
+      const effectiveSupName = effectiveSup?.name || d.supplierName || 'Supplier';
+      if (!groupedBySupplier.has(effectiveSupId)) {
+        groupedBySupplier.set(effectiveSupId, { supplierName: effectiveSupName, items: [] });
+      }
+      groupedBySupplier.get(effectiveSupId)!.items.push(d);
+    });
 
-    const newOrder: SupplierOrder = {
-      id: `ord-${Date.now()}`,
-      orderNumber,
-      orderDate,
-      supplierId: supplier?.id || '',
-      supplierName: supplier?.name || '',
-      status: 'ORDERED',
-      items: orderItems,
-      createdAt: new Date().toISOString()
-    };
+    const createdOrders: SupplierOrder[] = [];
+    let idxCounter = 0;
 
-    // Save order: Note that creating order does NOT increase stock!
-    db.saveOrder(newOrder);
-    showToast(`Order ${orderNumber} placed with ${supplier?.name}!`, 'success');
+    groupedBySupplier.forEach((group, supId) => {
+      const orderNumber = StockEngine.getNextBillNumber('ORDER');
+      const orderItems: OrderItem[] = group.items.map(d => ({
+        id: `ord-item-${Date.now()}-${Math.random()}`,
+        sno: d.sno,
+        itemId: d.itemId,
+        itemName: d.itemName,
+        orderedQty: d.qty,
+        receivedQty: 0,
+        supplierId: supId,
+        supplierName: group.supplierName,
+        orderDate,
+        status: 'ORDERED'
+      }));
 
-    if (onOrderCreated) {
-      onOrderCreated(newOrder);
+      const newOrder: SupplierOrder = {
+        id: `ord-${Date.now()}-${idxCounter++}`,
+        orderNumber,
+        orderDate,
+        supplierId: supId,
+        supplierName: group.supplierName,
+        status: 'ORDERED',
+        items: orderItems,
+        createdAt: new Date().toISOString()
+      };
+
+      // Save order: Note that creating order does NOT increase stock!
+      db.saveOrder(newOrder);
+      createdOrders.push(newOrder);
+    });
+
+    if (createdOrders.length === 1) {
+      showToast(`Order ${createdOrders[0].orderNumber} placed with ${createdOrders[0].supplierName}!`, 'success');
+    } else {
+      showToast(`${createdOrders.length} supplier-wise orders created (${createdOrders.map(o => `${o.supplierName}: ${o.orderNumber}`).join(', ')})!`, 'success');
+    }
+
+    if (onOrderCreated && createdOrders.length > 0) {
+      onOrderCreated(createdOrders[0]);
     }
 
     setDraftItems([]);
+    setSupplierId('');
     onClose();
   };
 
@@ -293,6 +326,7 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
               <thead>
                 <tr>
                   <th>Item Name</th>
+                  <th>Auto-Detected Supplier</th>
                   <th style={{ width: '100px', textAlign: 'right' }}>Qty</th>
                   <th style={{ width: '60px', textAlign: 'center' }}>Del</th>
                 </tr>
@@ -300,14 +334,28 @@ export const CreateOrderModal: React.FC<CreateOrderModalProps> = ({
               <tbody>
                 {draftItems.length === 0 ? (
                   <tr>
-                    <td colSpan={3} style={{ textAlign: 'center', color: '#9CA3AF', padding: '16px' }}>
-                      No items added yet. Select an item above.
+                    <td colSpan={4} style={{ textAlign: 'center', color: '#9CA3AF', padding: '16px' }}>
+                      No items added yet. Select an item above — supplier will be auto-detected.
                     </td>
                   </tr>
                 ) : (
                   draftItems.map((d) => (
                     <tr key={d.id}>
-                      <td>{d.itemName}</td>
+                      <td style={{ fontWeight: 700 }}>{d.itemName}</td>
+                      <td>
+                        <span
+                          style={{
+                            fontSize: '0.78rem',
+                            fontWeight: 800,
+                            padding: '2px 8px',
+                            borderRadius: '10px',
+                            background: d.supplierId ? '#DBEAFE' : '#FEF3C7',
+                            color: d.supplierId ? '#1E40AF' : '#92400E'
+                          }}
+                        >
+                          {d.supplierName}
+                        </span>
+                      </td>
                       <td style={{ textAlign: 'right', fontWeight: 800, color: '#EA3943' }}>{d.qty}</td>
                       <td style={{ textAlign: 'center' }}>
                         <button

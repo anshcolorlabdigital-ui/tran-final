@@ -12,7 +12,7 @@ import { HistoryDateRangeFilter } from '../common/HistoryDateRangeFilter';
 import { Search, Keyboard } from 'lucide-react';
 
 export const SelfUseView: React.FC = () => {
-  const { showToast, showAlert, openQuickModal, refreshKey, selectedDate, historyFromDate, historyToDate } = useApp();
+  const { showToast, showAlert, openQuickModal, refreshKey, selectedDate, historyFromDate, historyToDate, pendingEditSelfUseId, setPendingEditSelfUseId } = useApp();
   const { hasPermission } = useAuth();
 
   const items = useMemo(() => db.getItems().filter(i => i.isActive !== false), [refreshKey]);
@@ -350,6 +350,17 @@ export const SelfUseView: React.FC = () => {
     showToast(viewOnly ? `Viewing Self Use voucher ${su.billNo}` : `Loaded Self Use voucher ${su.billNo} for editing`, 'info');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Load Self-Use voucher directly in Edit mode when navigated from Reports
+  useEffect(() => {
+    if (pendingEditSelfUseId) {
+      const target = selfUseHistory.find(su => su.id === pendingEditSelfUseId);
+      if (target) {
+        handleLoadSelfUseForEdit(target, false);
+      }
+      setPendingEditSelfUseId(null);
+    }
+  }, [pendingEditSelfUseId, selfUseHistory]);
 
   const handleDeleteCurrentSelfUse = () => {
     if (!editingSelfUseId) {

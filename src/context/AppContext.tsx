@@ -56,6 +56,18 @@ interface AppContextType {
   selectedLedgerItemId: string | null;
   setSelectedLedgerItemId: (itemId: string | null) => void;
   openItemLedger: (itemId: string) => void;
+  pendingEditSaleId: string | null;
+  setPendingEditSaleId: (saleId: string | null) => void;
+  openSaleForEdit: (saleId: string) => void;
+  pendingEditPurchaseId: string | null;
+  setPendingEditPurchaseId: (purchaseId: string | null) => void;
+  openPurchaseForEdit: (purchaseId: string) => void;
+  pendingEditSelfUseId: string | null;
+  setPendingEditSelfUseId: (selfUseId: string | null) => void;
+  openSelfUseForEdit: (selfUseId: string) => void;
+  pendingEditItemId: string | null;
+  setPendingEditItemId: (itemId: string | null) => void;
+  openItemForEdit: (itemId: string) => void;
   isMobileMenuOpen: boolean;
   setIsMobileMenuOpen: (open: boolean) => void;
   toggleMobileMenu: () => void;
@@ -81,6 +93,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedLedgerPartyId, setSelectedLedgerPartyId] = useState<string | null>(null);
   const [selectedLedgerSupplierId, setSelectedLedgerSupplierId] = useState<string | null>(null);
   const [selectedLedgerItemId, setSelectedLedgerItemId] = useState<string | null>(null);
+  const [pendingEditSaleId, setPendingEditSaleId] = useState<string | null>(null);
+  const [pendingEditPurchaseId, setPendingEditPurchaseId] = useState<string | null>(null);
+  const [pendingEditSelfUseId, setPendingEditSelfUseId] = useState<string | null>(null);
+  const [pendingEditItemId, setPendingEditItemId] = useState<string | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [alertModal, setAlertModal] = useState<AlertModalState>({
     isOpen: false,
@@ -123,6 +139,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const openItemLedger = useCallback((itemId: string) => {
     setSelectedLedgerItemId(itemId);
     handleSetActiveTab('REPORT_ITEM_LEDGER');
+  }, [handleSetActiveTab]);
+
+  const openSaleForEdit = useCallback((saleId: string) => {
+    setPendingEditSaleId(saleId);
+    handleSetActiveTab('SALE');
+  }, [handleSetActiveTab]);
+
+  const openPurchaseForEdit = useCallback((purchaseId: string) => {
+    setPendingEditPurchaseId(purchaseId);
+    handleSetActiveTab('PURCHASE');
+  }, [handleSetActiveTab]);
+
+  const openSelfUseForEdit = useCallback((selfUseId: string) => {
+    setPendingEditSelfUseId(selfUseId);
+    handleSetActiveTab('SELF_USE');
+  }, [handleSetActiveTab]);
+
+  const openItemForEdit = useCallback((itemId: string) => {
+    setPendingEditItemId(itemId);
+    handleSetActiveTab('ITEM');
   }, [handleSetActiveTab]);
 
   useEffect(() => {
@@ -208,6 +244,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedLedgerItemId,
         setSelectedLedgerItemId,
         openItemLedger,
+        pendingEditSaleId,
+        setPendingEditSaleId,
+        openSaleForEdit,
+        pendingEditPurchaseId,
+        setPendingEditPurchaseId,
+        openPurchaseForEdit,
+        pendingEditSelfUseId,
+        setPendingEditSelfUseId,
+        openSelfUseForEdit,
+        pendingEditItemId,
+        setPendingEditItemId,
+        openItemForEdit,
         isMobileMenuOpen,
         setIsMobileMenuOpen,
         toggleMobileMenu,

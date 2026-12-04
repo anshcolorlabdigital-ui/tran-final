@@ -8,7 +8,7 @@ import { Purchase } from '../../types';
 import { SearchableSelect, SearchableSelectOption } from '../common/SearchableSelect';
 
 export const PurchaseReportView: React.FC = () => {
-  const { refreshKey, openSupplierLedger } = useApp();
+  const { refreshKey, openSupplierLedger, openPurchaseForEdit, openItemForEdit } = useApp();
 
   const purchases = useMemo(() => db.getPurchases(), [refreshKey]);
   const suppliers = useMemo(() => db.getSuppliers(), [refreshKey]);
@@ -397,7 +397,7 @@ export const PurchaseReportView: React.FC = () => {
                                 >
                                   <button
                                     type="button"
-                                    onClick={() => setSelectedPurchaseDetail(p)}
+                                    onClick={() => openPurchaseForEdit(p.id)}
                                     style={{
                                       background: 'transparent',
                                       border: 'none',
@@ -410,7 +410,7 @@ export const PurchaseReportView: React.FC = () => {
                                       fontFamily: 'monospace',
                                       fontSize: '0.88rem'
                                     }}
-                                    title="Click to view purchase invoice details"
+                                    title="Click to open and edit this Purchase Bill"
                                   >
                                     {p.billNo}
                                   </button>

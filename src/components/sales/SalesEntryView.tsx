@@ -11,15 +11,26 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { ItemSearchSelect, ItemSearchSelectHandle } from '../common/ItemSearchSelect';
 import { SearchableSelect, SearchableSelectHandle } from '../common/SearchableSelect';
 import { HistoryDateRangeFilter } from '../common/HistoryDateRangeFilter';
-import { Search, Keyboard } from 'lucide-react';
+import { Search, Keyboard, QrCode } from 'lucide-react';
 
 export const SalesEntryView: React.FC = () => {
-  const { showToast, showAlert, openQuickModal, refreshKey, selectedDate, historyFromDate, historyToDate } = useApp();
+  const {
+    showToast,
+    showAlert,
+    openQuickModal,
+    refreshKey,
+    selectedDate,
+    historyFromDate,
+    historyToDate,
+    pendingEditSaleId,
+    setPendingEditSaleId
+  } = useApp();
   const { hasPermission } = useAuth();
 
   // Master lists
   const parties = useMemo(() => db.getParties().filter(p => p.isActive !== false), [refreshKey]);
   const items = useMemo(() => db.getItems().filter(i => i.isActive !== false), [refreshKey]);
+  const suppliers = useMemo(() => db.getSuppliers().filter(s => s.isActive !== false), [refreshKey]);
   const salesHistory = useMemo(() => db.getSales(), [refreshKey]);
 
   // Unique categories from items
@@ -95,9 +106,63 @@ export const SalesEntryView: React.FC = () => {
   const [manualRoundUp, setManualRoundUp] = useState<string | null>(null);
   const [isTouched, setIsTouched] = useState(false);
 
-  // Payment Breakdown
+  // Payment Breakdown & QR / UPI Supplier Selection
   const [recdCash, setRecdCash] = useState<string>('0');
   const [recdUpi, setRecdUpi] = useState<string>('0');
+  const defaultQrSupplier = useMemo(() => {
+    return suppliers.find(s => s.isDefaultQr) || suppliers.find(s => s.qrCodeUrl) || null;
+  }, [suppliers]);
+  const [upiSupplierId, setUpiSupplierId] = useState<string>('');
+  const [isUpiManualOverride, setIsUpiManualOverride] = useState<boolean>(false);
+
+  // Auto-select QR/UPI supplier based on item's supplier or default QR supplier
+  useEffect(() => {
+    if (isUpiManualOverride || editingSaleId) return;
+    let targetSupId = '';
+    if (selectedItemId) {
+      const itemObj = items.find(i => i.id === selectedItemId);
+      if (itemObj?.supplierId) {
+        const itemSup = suppliers.find(s => s.id === itemObj.supplierId);
+        if (itemSup && (itemSup.qrCodeUrl || itemSup.upiId)) {
+          targetSupId = itemSup.id;
+        }
+      }
+    }
+    if (!targetSupId && billItems.length > 0) {
+      for (const bi of billItems) {
+        const itemObj = items.find(i => i.id === bi.itemId);
+        if (itemObj?.supplierId) {
+          const itemSup = suppliers.find(s => s.id === itemObj.supplierId);
+          if (itemSup && (itemSup.qrCodeUrl || itemSup.upiId)) {
+            targetSupId = itemSup.id;
+            break;
+          }
+        }
+      }
+    }
+    if (!targetSupId && defaultQrSupplier) {
+      targetSupId = defaultQrSupplier.id;
+    }
+    if (targetSupId && targetSupId !== upiSupplierId) {
+      setUpiSupplierId(targetSupId);
+    } else if (!targetSupId && defaultQrSupplier && !upiSupplierId) {
+      setUpiSupplierId(defaultQrSupplier.id);
+    }
+  }, [selectedItemId, billItems, items, suppliers, defaultQrSupplier, isUpiManualOverride, editingSaleId]);
+
+  const activeUpiSupplier = useMemo(() => {
+    return suppliers.find(s => s.id === upiSupplierId) || defaultQrSupplier || null;
+  }, [suppliers, upiSupplierId, defaultQrSupplier]);
+
+  const displayedQrUrl = useMemo(() => {
+    if (activeUpiSupplier?.qrCodeUrl) return activeUpiSupplier.qrCodeUrl;
+    return defaultQrSupplier?.qrCodeUrl || '';
+  }, [activeUpiSupplier, defaultQrSupplier]);
+
+  const displayedUpiId = useMemo(() => {
+    if (activeUpiSupplier?.upiId) return activeUpiSupplier.upiId;
+    return defaultQrSupplier?.upiId || '';
+  }, [activeUpiSupplier, defaultQrSupplier]);
 
   const [showHistory, setShowHistory] = useState(false);
   const [searchHistory, setSearchHistory] = useState('');
@@ -520,6 +585,8 @@ export const SalesEntryView: React.FC = () => {
     setBillItems([]);
     setRecdCash('0');
     setRecdUpi('0');
+    setIsUpiManualOverride(false);
+    setUpiSupplierId(defaultQrSupplier?.id || '');
     setSelectedItemId('');
     setCustomUnitAAmount('');
     setCustomUnitBAmount('');
@@ -577,6 +644,8 @@ export const SalesEntryView: React.FC = () => {
       billTotal: billSummary.billTotal,
       recdCash: Number(recdCash) || 0,
       recdUpi: Number(recdUpi) || 0,
+      upiSupplierId: activeUpiSupplier?.id || undefined,
+      upiSupplierName: activeUpiSupplier?.name || undefined,
       balanceDue: isCreditSale ? balanceDue : 0,
       isCreditSale: isCreditSale,
       notes: isCreditSale ? `Credit Sale. Paid: ₹${totalPaid}, Balance Due: ₹${balanceDue}` : `Cash: ₹${recdCash}, UPI: ₹${recdUpi}`,
@@ -610,10 +679,23 @@ export const SalesEntryView: React.FC = () => {
     setBillItems(sale.items);
     setRecdCash(String(sale.recdCash || 0));
     setRecdUpi(String(sale.recdUpi || 0));
+    setUpiSupplierId(sale.upiSupplierId || defaultQrSupplier?.id || '');
+    setIsUpiManualOverride(Boolean(sale.upiSupplierId));
     setManualRoundUp(sale.roundUp !== undefined ? String(sale.roundUp) : null);
     showToast(viewOnly ? `Viewing invoice ${sale.billNo}` : `Loaded invoice ${sale.billNo} for editing`, 'info');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Handle direct navigation to edit a specific sale from Reports
+  useEffect(() => {
+    if (pendingEditSaleId) {
+      const targetSale = salesHistory.find(s => s.id === pendingEditSaleId);
+      if (targetSale) {
+        handleLoadSaleForEdit(targetSale, false);
+      }
+      setPendingEditSaleId(null);
+    }
+  }, [pendingEditSaleId, salesHistory]);
 
   const handleDeleteCurrentSale = () => {
     if (!editingSaleId) {
@@ -1389,6 +1471,32 @@ export const SalesEntryView: React.FC = () => {
               />
             </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', alignItems: 'center', gap: '8px' }}>
+              <span style={{ color: '#1E293B', fontWeight: 800, fontSize: '0.85rem' }}>Set Default UPI :</span>
+              <select
+                className="input-text-clean"
+                value={upiSupplierId}
+                onChange={e => {
+                  setIsTouched(true);
+                  setIsUpiManualOverride(true);
+                  setUpiSupplierId(e.target.value);
+                }}
+                style={{ fontWeight: 800, fontSize: '0.82rem', padding: '5px 8px' }}
+              >
+                <option value="">-- Select UPI Account --</option>
+                {suppliers.map(s => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}{s.isDefaultQr ? ' (Default)' : ''}{s.upiId ? ` • ${s.upiId}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {activeUpiSupplier && (
+              <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#DC2626', marginTop: '-2px' }}>
+                UPI Amount {activeUpiSupplier.name} के ac में Cr होगा
+              </div>
+            )}
+
             {/* Total Paid & Credit Calculation Status Banner */}
             {billSummary.billTotal > 0 && (
               <div style={{ marginTop: '4px', padding: '8px 10px', borderRadius: '8px', fontSize: '0.85rem', fontWeight: 800, border: '1px solid', ...(
@@ -1412,6 +1520,59 @@ export const SalesEntryView: React.FC = () => {
                     ✓ Credit Authorized for {selectedParty?.name}. ₹{balanceDue} will be added to ledger.
                   </div>
                 )}
+              </div>
+            )}
+          </div>
+
+          {/* QR Code Display Box (Supplier QR or Default QR) */}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+            {displayedQrUrl ? (
+              <div
+                style={{
+                  background: '#FFFFFF',
+                  border: '2px solid #000000',
+                  borderRadius: '10px',
+                  padding: '8px',
+                  textAlign: 'center',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.08)'
+                }}
+              >
+                <img
+                  src={displayedQrUrl}
+                  alt="UPI QR Code"
+                  style={{ width: '135px', height: '135px', objectFit: 'contain', display: 'block', margin: '0 auto' }}
+                />
+                {activeUpiSupplier && (
+                  <div style={{ fontSize: '0.72rem', fontWeight: 900, color: '#002B99', marginTop: '4px', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {activeUpiSupplier.name}
+                  </div>
+                )}
+                {displayedUpiId && (
+                  <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#4B5563' }}>
+                    {displayedUpiId}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div
+                style={{
+                  background: '#F8FAFC',
+                  border: '1.5px dashed #94A3B8',
+                  borderRadius: '10px',
+                  padding: '16px',
+                  textAlign: 'center',
+                  color: '#64748B',
+                  width: '145px',
+                  height: '145px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px'
+                }}
+              >
+                <QrCode size={40} strokeWidth={1.5} />
+                <span style={{ fontSize: '0.72rem', fontWeight: 700 }}>No QR Code</span>
               </div>
             )}
           </div>

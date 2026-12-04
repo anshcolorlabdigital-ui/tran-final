@@ -23,6 +23,7 @@ export const PartyLedgerReportView: React.FC = () => {
     refreshKey,
     selectedLedgerPartyId,
     setSelectedLedgerPartyId,
+    openSaleForEdit,
     showToast,
     showAlert
   } = useApp();
@@ -219,12 +220,12 @@ export const PartyLedgerReportView: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Open full detail log when clicking any bill
+  // Open directly in Sales Edit Mode when clicking any bill
   const handleOpenBillDetail = (refNo?: string) => {
     if (!refNo) return;
     const sale = sales.find(s => s.billNo === refNo || s.id === refNo || (s.billNo && s.billNo.toLowerCase() === refNo.toLowerCase()));
     if (sale) {
-      setSelectedSaleDetail(sale);
+      openSaleForEdit(sale.id);
     } else {
       const orphanLog = transactionLogs.find(l => l.refNo === refNo);
       if (orphanLog && window.confirm(`Invoice for "${refNo}" was not found in sales.\n\nWould you like to remove this orphan entry from the ledger statement?`)) {

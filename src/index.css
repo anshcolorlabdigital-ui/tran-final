@@ -936,8 +936,8 @@ button, input, select, textarea {
 
 .sales-bottom-grid {
   display: grid;
-  grid-template-columns: 340px 1fr;
-  gap: 30px;
+  grid-template-columns: 330px 160px 1fr;
+  gap: 24px;
   align-items: center;
   margin-top: 10px;
 }

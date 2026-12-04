@@ -8,9 +8,10 @@ import { Search, FileSpreadsheet, ChevronLeft, ChevronRight, X, ChevronDown } fr
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { ExcelImportModal } from '../common/ExcelImportModal';
 import { calculateItemUnitBreakdown, round2 } from '../../utils/calculations';
+import { matchesSearchTokens } from '../../utils/blobUpload';
 
 export const ItemMasterView: React.FC = () => {
-  const { refreshKey, showToast, showAlert, openItemLedger } = useApp();
+  const { refreshKey, showToast, showAlert, openItemLedger, pendingEditItemId, setPendingEditItemId } = useApp();
   const { hasPermission } = useAuth();
 
   const items = useMemo(() => db.getItems(), [refreshKey]);
@@ -36,7 +37,7 @@ export const ItemMasterView: React.FC = () => {
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [isTouched, setIsTouched] = useState(false);
   const [isJustSaved, setIsJustSaved] = useState(false);
-  const [hasSecondaryUnit, setHasSecondaryUnit] = useState(true);
+  const [hasSecondaryUnit, setHasSecondaryUnit] = useState(false);
 
   // Form Fields
   const [sno, setSno] = useState('');
@@ -81,19 +82,18 @@ export const ItemMasterView: React.FC = () => {
 
   // Suggestions for bottom item filter
   const filteredItemFilterSuggestions = useMemo(() => {
-    const q = itemFilterSearchText.toLowerCase().trim();
+    const q = itemFilterSearchText.trim();
     if (!q) return availableItemsForFilter;
-    return availableItemsForFilter.filter(it => it.name.toLowerCase().includes(q));
+    return availableItemsForFilter.filter(it => matchesSearchTokens(`${it.name} ${it.sno || ''} ${it.category || ''}`, q));
   }, [availableItemsForFilter, itemFilterSearchText]);
 
-  // Suggestions for Item Name dropdown
+  // Suggestions for Item Name dropdown (shows all matching items, supports numbers/spaces/*)
   const filteredItemSuggestions = useMemo(() => {
-    const q = name.toLowerCase().trim();
-    if (!q) return items.slice(0, 60);
+    const q = name.trim();
+    if (!q) return items;
     return items.filter(it =>
-      it.name.toLowerCase().includes(q) ||
-      (it.category && it.category.toLowerCase().includes(q))
-    ).slice(0, 60);
+      matchesSearchTokens(`${it.name} ${it.sno || ''} ${it.category || ''}`, q)
+    );
   }, [items, name]);
 
   // Click outside to close Item Name and bottom filter dropdowns
@@ -121,7 +121,7 @@ export const ItemMasterView: React.FC = () => {
     return () => clearTimeout(timer);
   }, [selectedItemId]);
   const [isActive, setIsActive] = useState(true);
-  const [disableRestockNotification, setDisableRestockNotification] = useState(false);
+  const [disableRestockNotification, setDisableRestockNotification] = useState(true);
 
   // Unit A State (On Add New item, Unit A & B must be BLANK matching Hindi note)
   const [unitAName, setUnitAName] = useState('');
@@ -354,13 +354,13 @@ export const ItemMasterView: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Add new item: Unit A & B blank matching Hindi note!
+  // Add new item: Unit A & B blank, Secondary Unit OFF, Disable Restock Alert ON
   const handleCreateNew = () => {
     setSelectedItemId(null);
     setIsTouched(false);
     setIsJustSaved(false);
     setIsViewOnly(false);
-    setHasSecondaryUnit(true);
+    setHasSecondaryUnit(false);
     setSno(StockEngine.getNextItemSno());
     setName('');
     setHsn('');
@@ -368,7 +368,7 @@ export const ItemMasterView: React.FC = () => {
     setCategory('');
     if (suppliers.length > 0) setSupplierId(suppliers[0].id);
     setIsActive(true);
-    setDisableRestockNotification(false);
+    setDisableRestockNotification(true);
 
     // Keep Unit A & B unit names BLANK on Add New!
     setUnitAName('');
@@ -539,6 +539,30 @@ export const ItemMasterView: React.FC = () => {
 
   const handlePrint = () => {
     window.print();
+  };
+
+  // Load item directly in Edit mode when navigated from Reports
+  useEffect(() => {
+    if (pendingEditItemId) {
+      const target = items.find(it => it.id === pendingEditItemId);
+      if (target) {
+        loadItemIntoForm(target, false);
+      }
+      setPendingEditItemId(null);
+    }
+  }, [pendingEditItemId, items]);
+
+  // Prev / Next navigation across items list
+  const handleNavigateItem = (direction: 'prev' | 'next') => {
+    if (items.length === 0) return;
+    const currentIdx = selectedItemId ? items.findIndex(it => it.id === selectedItemId) : -1;
+    let nextIdx = 0;
+    if (direction === 'next') {
+      nextIdx = currentIdx < items.length - 1 ? currentIdx + 1 : 0;
+    } else {
+      nextIdx = currentIdx > 0 ? currentIdx - 1 : items.length - 1;
+    }
+    loadItemIntoForm(items[nextIdx], false);
   };
 
   // Filtered summaries for bottom table matching mockup filters
@@ -714,100 +738,169 @@ export const ItemMasterView: React.FC = () => {
             </label>
           </div>
 
-          {/* Row 1: Item Name (with custom scrollable dropdown) and HSN */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-            <div ref={nameDropdownRef} style={{ position: 'relative' }}>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.85rem', marginBottom: '3px' }}>
-                Item Name *
-              </label>
-              <input
-                ref={itemNameInputRef}
-                type="text"
-                className="input-text-clean"
-                value={name}
-                onFocus={() => setIsNameDropdownOpen(true)}
-                onChange={e => {
-                  setIsTouched(true);
-                  setName(e.target.value);
-                  setIsNameDropdownOpen(true);
-                  // If matching existing item, offer to load
-                  const matched = items.find(it => it.name.toUpperCase() === e.target.value.trim().toUpperCase());
-                  if (matched) {
-                    loadItemIntoForm(matched, false);
-                  }
+          {/* Centered ITEM NAME header with Prev << | Input + Dropdown + Clear | >> Next matching Image 2 */}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+            <label style={{ fontWeight: 900, fontSize: '1.05rem', color: '#2563EB', letterSpacing: '0.03em' }}>
+              ITEM NAME
+            </label>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', width: '100%', maxWidth: '720px' }}>
+              <button
+                type="button"
+                onClick={() => handleNavigateItem('prev')}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#2563EB',
+                  fontWeight: 900,
+                  fontSize: '0.95rem',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  padding: '4px 8px'
                 }}
-                placeholder="e.g. ASTER / PRINTING SHEET 70 GSM"
-                required
-                style={{ width: '100%', fontWeight: 800 }}
-              />
-              {isNameDropdownOpen && filteredItemSuggestions.length > 0 && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: '100%',
-                    left: 0,
-                    right: 0,
-                    zIndex: 100,
-                    background: '#FFFFFF',
-                    border: '1.5px solid #000000',
-                    borderRadius: '6px',
-                    boxShadow: '0 6px 16px rgba(0,0,0,0.15)',
-                    maxHeight: '260px',
-                    overflowY: 'auto',
-                    marginTop: '2px'
-                  }}
-                >
-                  {filteredItemSuggestions.map(it => (
-                    <div
-                      key={it.id}
+                title="Load Previous Item"
+              >
+                Prev &lt;&lt;
+              </button>
+
+              <div ref={nameDropdownRef} style={{ position: 'relative', flex: 1 }}>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    ref={itemNameInputRef}
+                    type="text"
+                    className="input-text-clean"
+                    value={name}
+                    onFocus={() => setIsNameDropdownOpen(true)}
+                    onChange={e => {
+                      setIsTouched(true);
+                      setName(e.target.value);
+                      setIsNameDropdownOpen(true);
+                      const matched = items.find(it => it.name.toUpperCase() === e.target.value.trim().toUpperCase());
+                      if (matched) {
+                        loadItemIntoForm(matched, false);
+                      }
+                    }}
+                    placeholder="e.g. ASTER / PRINTING SHEET 70 GSM"
+                    required
+                    style={{ width: '100%', fontWeight: 800, paddingRight: '52px' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setIsNameDropdownOpen(prev => !prev)}
+                    style={{
+                      position: 'absolute',
+                      right: name ? '28px' : '8px',
+                      background: 'transparent',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: '#374151',
+                      display: 'flex',
+                      alignItems: 'center',
+                      padding: '2px'
+                    }}
+                    title="Toggle item list"
+                  >
+                    <ChevronDown size={16} />
+                  </button>
+                  {name && (
+                    <button
+                      type="button"
                       onClick={() => {
-                        loadItemIntoForm(it, false);
-                        setIsNameDropdownOpen(false);
+                        setName('');
+                        setSelectedItemId(null);
+                        setIsNameDropdownOpen(true);
+                        itemNameInputRef.current?.focus();
                       }}
                       style={{
-                        padding: '8px 12px',
+                        position: 'absolute',
+                        right: '6px',
+                        background: 'transparent',
+                        border: 'none',
                         cursor: 'pointer',
-                        borderBottom: '1px solid #F3F4F6',
-                        fontSize: '0.85rem',
-                        fontWeight: 700,
+                        color: '#6B7280',
                         display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center'
+                        alignItems: 'center',
+                        padding: '2px'
                       }}
-                      onMouseEnter={e => (e.currentTarget.style.background = '#EFF6FF')}
-                      onMouseLeave={e => (e.currentTarget.style.background = '#FFFFFF')}
+                      title="Clear item name"
                     >
-                      <span style={{ color: '#000000' }}>{it.name}</span>
-                      {it.category && (
-                        <span style={{ fontSize: '0.75rem', color: '#6B7280', fontWeight: 600 }}>
-                          {it.category}
-                        </span>
-                      )}
-                    </div>
-                  ))}
+                      <X size={16} />
+                    </button>
+                  )}
                 </div>
-              )}
-            </div>
 
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.85rem', marginBottom: '3px' }}>
-                HSN Code (Optional)
-              </label>
-              <input
-                type="text"
-                className="input-text-clean"
-                value={hsn}
-                onChange={e => { setIsTouched(true); setHsn(e.target.value); }}
-                placeholder="e.g. 4802"
-                style={{ width: '100%', fontFamily: 'monospace' }}
-              />
+                {isNameDropdownOpen && filteredItemSuggestions.length > 0 && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      zIndex: 100,
+                      background: '#FFFFFF',
+                      border: '1.5px solid #000000',
+                      borderRadius: '6px',
+                      boxShadow: '0 6px 16px rgba(0,0,0,0.15)',
+                      maxHeight: '280px',
+                      overflowY: 'auto',
+                      marginTop: '2px'
+                    }}
+                  >
+                    {filteredItemSuggestions.map(it => (
+                      <div
+                        key={it.id}
+                        onClick={() => {
+                          loadItemIntoForm(it, false);
+                          setIsNameDropdownOpen(false);
+                        }}
+                        style={{
+                          padding: '8px 12px',
+                          cursor: 'pointer',
+                          borderBottom: '1px solid #F3F4F6',
+                          fontSize: '0.85rem',
+                          fontWeight: 700,
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center'
+                        }}
+                        onMouseEnter={e => (e.currentTarget.style.background = '#EFF6FF')}
+                        onMouseLeave={e => (e.currentTarget.style.background = '#FFFFFF')}
+                      >
+                        <span style={{ color: '#000000' }}>{it.name}</span>
+                        {it.category && (
+                          <span style={{ fontSize: '0.75rem', color: '#6B7280', fontWeight: 600 }}>
+                            {it.category}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleNavigateItem('next')}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#2563EB',
+                  fontWeight: 900,
+                  fontSize: '0.95rem',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  padding: '4px 8px'
+                }}
+                title="Load Next Item"
+              >
+                &gt;&gt; Next
+              </button>
             </div>
           </div>
 
-          {/* Row 2: Description, Category (with datalist), Supplier (sorted A-Z) */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: '14px' }}>
+          {/* Row 2: Description, HSN Code (Optional), Category, Supplier (Alphabetical A-Z) */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.9fr 1fr 1.2fr', gap: '12px' }}>
             <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.85rem', marginBottom: '3px' }}>
+              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', marginBottom: '3px' }}>
                 Description
               </label>
               <input
@@ -821,7 +914,21 @@ export const ItemMasterView: React.FC = () => {
             </div>
 
             <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.85rem', marginBottom: '3px' }}>
+              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', marginBottom: '3px' }}>
+                HSN Code (Optional)
+              </label>
+              <input
+                type="text"
+                className="input-text-clean"
+                value={hsn}
+                onChange={e => { setIsTouched(true); setHsn(e.target.value); }}
+                placeholder="e.g. 4802"
+                style={{ width: '100%', fontFamily: 'monospace' }}
+              />
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', marginBottom: '3px' }}>
                 Category
               </label>
               <input
@@ -833,7 +940,6 @@ export const ItemMasterView: React.FC = () => {
                 placeholder="e.g. Paper & Sheets"
                 style={{ width: '100%' }}
               />
-              {/* Datalist for Category list show matching Hindi note */}
               <datalist id="category-suggestions">
                 {existingCategories.map(cat => (
                   <option key={cat} value={cat} />
@@ -842,7 +948,7 @@ export const ItemMasterView: React.FC = () => {
             </div>
 
             <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.85rem', marginBottom: '3px' }}>
+              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', marginBottom: '3px' }}>
                 Supplier (Alphabetical A-Z)
               </label>
               <select

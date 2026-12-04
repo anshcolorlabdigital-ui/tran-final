@@ -14,7 +14,7 @@ import { HistoryDateRangeFilter } from '../common/HistoryDateRangeFilter';
 import { Search, Keyboard } from 'lucide-react';
 
 export const PurchaseEntryView: React.FC = () => {
-  const { showToast, showAlert, openQuickModal, refreshKey, selectedDate, pendingPurchasePrefill, setPendingPurchasePrefill, historyFromDate, historyToDate } = useApp();
+  const { showToast, showAlert, openQuickModal, refreshKey, selectedDate, pendingPurchasePrefill, setPendingPurchasePrefill, historyFromDate, historyToDate, pendingEditPurchaseId, setPendingEditPurchaseId } = useApp();
   const { hasPermission } = useAuth();
 
   // Masters
@@ -64,6 +64,8 @@ export const PurchaseEntryView: React.FC = () => {
   const [searchHistory, setSearchHistory] = useState('');
 
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [isCreditConfirmOpen, setIsCreditConfirmOpen] = useState(false);
+  const paidCashInputRef = useRef<HTMLInputElement>(null);
 
   // Focus Refs for 100% Keyboard-Driven Navigation
   const billDateInputRef = useRef<HTMLInputElement>(null);
@@ -314,6 +316,17 @@ export const PurchaseEntryView: React.FC = () => {
       return;
     }
 
+    // If Cash Payment is NOT active and paid amount is 0, confirm credit purchase
+    if (!isCashPaymentActive && (Number(paidCash) || 0) === 0) {
+      setIsCreditConfirmOpen(true);
+      return;
+    }
+
+    executeSavePurchase();
+  };
+
+  const executeSavePurchase = () => {
+    setIsCreditConfirmOpen(false);
     const supplier = suppliers.find(s => s.id === supplierId);
     const snoToSave = purchaseSno || StockEngine.getNextPurchaseSno();
 
@@ -387,6 +400,17 @@ export const PurchaseEntryView: React.FC = () => {
     showToast(viewOnly ? `Viewing purchase bill ${purchase.billNo}` : `Loaded purchase bill ${purchase.billNo} for editing`, 'info');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Load Purchase directly in Edit mode when navigated from Reports
+  useEffect(() => {
+    if (pendingEditPurchaseId) {
+      const target = purchasesHistory.find(p => p.id === pendingEditPurchaseId);
+      if (target) {
+        handleLoadPurchaseForEdit(target, false);
+      }
+      setPendingEditPurchaseId(null);
+    }
+  }, [pendingEditPurchaseId, purchasesHistory]);
 
   const handleDeleteCurrentPurchase = () => {
     if (!editingPurchaseId) {
@@ -1048,14 +1072,24 @@ export const PurchaseEntryView: React.FC = () => {
 
             {/* BILL TOTAL & CASH PAYMENT ROW */}
             <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
-              <span style={{ color: '#EA3943', fontWeight: 900, fontSize: '1.05rem' }}>BILL TOTAL</span>
+              <span style={{ color: '#EA3943', fontWeight: 900, fontSize: '1.1rem' }}>BILL TOTAL</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <input
                   type="text"
                   readOnly
                   className="input-text-clean"
                   value={billSummary.billTotal}
-                  style={{ textAlign: 'right', fontWeight: 900, fontSize: '1.15rem', background: '#FFFFFF', color: '#002B99', flex: 1 }}
+                  style={{
+                    textAlign: 'right',
+                    fontWeight: 900,
+                    fontSize: '1.45rem',
+                    padding: '8px 12px',
+                    minHeight: '46px',
+                    minWidth: '140px',
+                    background: '#FFFFFF',
+                    color: '#002B99',
+                    flex: 1
+                  }}
                 />
                 <button
                   type="button"
@@ -1093,6 +1127,7 @@ export const PurchaseEntryView: React.FC = () => {
                 <span style={{ color: '#DC2626', fontWeight: 800, fontSize: '0.85rem' }}>Paid Amount (₹)</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <input
+                    ref={paidCashInputRef}
                     type="number"
                     step="any"
                     className="input-text-clean"
@@ -1283,6 +1318,26 @@ export const PurchaseEntryView: React.FC = () => {
         onConfirm={confirmDeletePurchase}
         title="Delete Purchase Voucher"
         message={`Are you sure you want to delete purchase voucher "${billNo}"? This will reverse the transaction and reduce stock.`}
+      />
+
+      {/* Credit Purchase Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={isCreditConfirmOpen}
+        onClose={() => {
+          setIsCreditConfirmOpen(false);
+          setIsTouched(true);
+          setIsCashPaymentActive(true);
+          setPaidCash(String(billSummary.billTotal));
+          setTimeout(() => {
+            paidCashInputRef.current?.focus();
+            paidCashInputRef.current?.select();
+          }, 50);
+        }}
+        onConfirm={executeSavePurchase}
+        title="Confirm Credit Purchase?"
+        message={`Are you sure you want to make this purchase (₹${billSummary.billTotal}) as credit? Click "No, Open Cash Payment" to enter cash paid.`}
+        confirmText="Yes, Save as Credit"
+        cancelText="No, Open Cash Payment"
       />
     </div>
   );

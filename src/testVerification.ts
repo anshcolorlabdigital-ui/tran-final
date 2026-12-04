@@ -12,6 +12,7 @@ import { StockEngine } from './db/stockEngine';
 import * as XLSX from 'xlsx';
 import fs from 'fs';
 import { importItemsFromExcel, inspectExcelBackup, restoreDatabaseFromExcel } from './utils/excelEngine';
+import { matchesSearchTokens } from './utils/blobUpload';
 
 interface StockMovement {
   id: string;
@@ -2630,8 +2631,101 @@ async function runVerificationSuite() {
   console.log('✓ History registers sorted strictly in descending order (latest dates first)');
   console.log('Step 73 PASS? true: All user requested features verified.');
 
+  // ==========================================
+  // STEP 74: SUPPLIER QR DEFAULT, SALE UPI -> SUPPLIER LEDGER CREDIT, & NUMBER TOKEN SEARCH
+  // ==========================================
+  console.log('\n--- Step 74: Supplier QR Default, Sale UPI Credit & Token Search ---');
+
+  // 1. Default QR exclusivity
+  const supQrA: Supplier = {
+    id: `sup-qr-a-${Date.now()}`,
+    name: 'QR SUPPLIER A',
+    phone: '9900011122',
+    address: 'Delhi',
+    gstin: '',
+    openingBalance: 1000,
+    isActive: true,
+    upiId: 'supa@upi',
+    qrCodeUrl: 'https://example.com/qr-a.png',
+    isDefaultQr: true,
+    createdAt: new Date().toISOString()
+  };
+  db.saveSupplier(supQrA);
+
+  const supQrB: Supplier = {
+    id: `sup-qr-b-${Date.now()}`,
+    name: 'QR SUPPLIER B',
+    phone: '9900011133',
+    address: 'Mumbai',
+    gstin: '',
+    openingBalance: 500,
+    isActive: true,
+    upiId: 'supb@upi',
+    qrCodeUrl: 'https://example.com/qr-b.png',
+    isDefaultQr: true,
+    createdAt: new Date().toISOString()
+  };
+  db.saveSupplier(supQrB);
+
+  const reloadedSupA = db.getSupplierById(supQrA.id);
+  const reloadedSupB = db.getSupplierById(supQrB.id);
+  if (reloadedSupA?.isDefaultQr !== false || reloadedSupB?.isDefaultQr !== true) {
+    throw new Error('Default QR exclusivity failed when saving second default QR supplier');
+  }
+
+  // 2. Sale UPI payment credits selected/default supplier ledger
+  const upiSaleId = `sale-upi-test-${Date.now()}`;
+  db.saveSale({
+    id: upiSaleId,
+    billNo: `INV-UPI-${Date.now()}`,
+    billDate: getTodayDateString(),
+    partyId: 'cash-party',
+    partyName: 'Walk-in Customer',
+    items: [],
+    basicTotal: 500,
+    gstTotal: 0,
+    roundUp: 0,
+    billTotal: 500,
+    recdCash: 0,
+    recdUpi: 500,
+    upiSupplierId: supQrB.id,
+    upiSupplierName: supQrB.name,
+    createdAt: new Date().toISOString()
+  });
+
+  const supBLogs = db.getSupplierLogsBySupplierId(supQrB.id);
+  const upiCreditLog = supBLogs.find(l => l.id === `log-sale-upi-${upiSaleId}`);
+  if (!upiCreditLog || upiCreditLog.paidAmount !== 500 || upiCreditLog.paymentMode !== 'UPI') {
+    throw new Error(`Expected ₹500 UPI credit in Supplier B ledger, got ${JSON.stringify(upiCreditLog)}`);
+  }
+  const supBSummaryAfterUpi = db.getSupplierBalanceSummary(supQrB.id);
+  if (supBSummaryAfterUpi.payableBalance !== 0) {
+    throw new Error(`Expected Supplier B payable balance 0 (500 - 500), got ${supBSummaryAfterUpi.payableBalance}`);
+  }
+
+  // Clean up test sale & suppliers
+  db.deleteSale(upiSaleId);
+  db.deleteSupplier(supQrA.id);
+  db.deleteSupplier(supQrB.id);
+
+  // 3. Token search matching with numbers, spaces, *, and x
+  if (!matchesSearchTokens('FF 8*12 HIGH GLOSS', 'ff 8 * 12 h')) {
+    throw new Error('Token search failed for "ff 8 * 12 h" against "FF 8*12 HIGH GLOSS"');
+  }
+  if (!matchesSearchTokens('FF SHEET 8X12', 'FF 8 h')) {
+    throw new Error('Token search failed for "FF 8 h" against "FF SHEET 8X12"');
+  }
+  if (matchesSearchTokens('CARD READER 2.0', 'ff 8')) {
+    throw new Error('Token search false positive for "ff 8" against "CARD READER 2.0"');
+  }
+
+  console.log('✓ Supplier Default QR exclusivity verified');
+  console.log('✓ Sale UPI amount credited to selected/default Supplier Ledger verified');
+  console.log('✓ Number & symbol token search ("FF 8 * 12 h") verified');
+  console.log('Step 74 PASS? true: Supplier QR, UPI Ledger Credit & Search verified.');
+
   console.log('\n====================================================');
-  console.log('ALL 73 INVENTORY & ACCOUNTING SUITE STEPS PASSED!');
+  console.log('ALL 74 INVENTORY & ACCOUNTING SUITE STEPS PASSED!');
   console.log('====================================================\n');
 }
 

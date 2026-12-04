@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useImperativeHandle, forwardRef } from 'react';
 import { Item } from '../../types';
 import { Search, X, Check } from 'lucide-react';
+import { matchesSearchTokens } from '../../utils/blobUpload';
 
 export interface ItemSearchSelectProps {
   items: Item[];
@@ -78,16 +79,14 @@ export const ItemSearchSelect = forwardRef<ItemSearchSelectHandle, ItemSearchSel
     }
   }, [selectedItem]);
 
-  // Filter items matching query
+  // Filter items matching query using token-based matching (handles numbers, spaces, * and x)
   const filteredItems = useMemo(() => {
-    const q = query.toLowerCase().trim();
+    const q = query.trim();
     if (!q) return items;
-    return items.filter(
-      i =>
-        i.name.toLowerCase().includes(q) ||
-        (i.sno && i.sno.toLowerCase().includes(q)) ||
-        (i.category && i.category.toLowerCase().includes(q))
-    );
+    return items.filter(i => {
+      const haystack = `${i.name} ${i.sno || ''} ${i.category || ''}`;
+      return matchesSearchTokens(haystack, q);
+    });
   }, [items, query]);
 
   // Handle click outside to close dropdown

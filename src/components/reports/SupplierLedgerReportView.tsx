@@ -23,6 +23,7 @@ export const SupplierLedgerReportView: React.FC = () => {
     refreshKey,
     selectedLedgerSupplierId,
     setSelectedLedgerSupplierId,
+    openPurchaseForEdit,
     showToast,
     showAlert
   } = useApp();
@@ -244,7 +245,7 @@ export const SupplierLedgerReportView: React.FC = () => {
       p => p.billNo === refNo || p.id === refNo || (p.billNo && p.billNo.toLowerCase() === refNo.toLowerCase())
     );
     if (purchase) {
-      setSelectedPurchaseDetail(purchase);
+      openPurchaseForEdit(purchase.id);
     } else {
       const orphanLog = transactionLogs.find(l => l.refNo === refNo);
       if (orphanLog && window.confirm(`Purchase invoice for "${refNo}" was not found in purchases.\n\nWould you like to remove this orphan entry from the ledger statement?`)) {

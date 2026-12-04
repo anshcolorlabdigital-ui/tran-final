@@ -7,7 +7,7 @@ import { Download, Printer } from 'lucide-react';
 import { SearchableSelect, SearchableSelectOption } from '../common/SearchableSelect';
 
 export const SalesReportView: React.FC = () => {
-  const { refreshKey } = useApp();
+  const { refreshKey, openSaleForEdit, openItemForEdit } = useApp();
 
   const sales = useMemo(() => db.getSales(), [refreshKey]);
   const parties = useMemo(() => db.getParties(), [refreshKey]);
@@ -331,7 +331,25 @@ export const SalesReportView: React.FC = () => {
                                   rowSpan={s.items.length}
                                   style={{ padding: '8px 10px', borderRight: '1px solid #000000', verticalAlign: 'top', fontWeight: 900, fontFamily: 'monospace', fontSize: '0.85rem' }}
                                 >
-                                  {s.billNo}
+                                  <button
+                                    type="button"
+                                    onClick={() => openSaleForEdit(s.id)}
+                                    style={{
+                                      background: 'transparent',
+                                      border: 'none',
+                                      color: '#002B99',
+                                      fontWeight: 900,
+                                      textDecoration: 'underline',
+                                      cursor: 'pointer',
+                                      padding: 0,
+                                      textAlign: 'left',
+                                      fontFamily: 'monospace',
+                                      fontSize: '0.88rem'
+                                    }}
+                                    title="Click to open and edit this Sale Invoice"
+                                  >
+                                    {s.billNo}
+                                  </button>
                                 </td>
                                 <td
                                   rowSpan={s.items.length}
@@ -343,7 +361,23 @@ export const SalesReportView: React.FC = () => {
                             ) : null}
 
                             <td style={{ padding: '6px 12px', borderRight: '1px solid #000000', fontWeight: 700, fontSize: '0.82rem' }}>
-                              {item.itemName}
+                              <button
+                                type="button"
+                                onClick={() => openItemForEdit(item.itemId)}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: '#000000',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                  textAlign: 'left',
+                                  textDecoration: 'underline'
+                                }}
+                                title="Click to edit item in Item Master"
+                              >
+                                {item.itemName}
+                              </button>
                             </td>
                             <td style={{ padding: '6px 10px', borderRight: '1px solid #000000', fontSize: '0.8rem', color: '#4B5563' }}>
                               {(item as any).description || item.category || ''}

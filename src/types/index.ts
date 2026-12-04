@@ -96,6 +96,7 @@ export interface Supplier {
   name: string; // Firm Name
   propName?: string; // Prop. Name
   propPhone?: string; // Prop. Phone Number
+  whatsappNo?: string; // WhatsApp Number
   phone: string; // Mobile 1
   phone2?: string; // Mobile 2
   contactPerson1?: string; // Contact 1 (Ref for Mobile 1)
@@ -107,6 +108,12 @@ export interface Supplier {
   city?: string;
   state?: string;
   gstin: string; // Gst No.
+  bankName?: string;
+  bankAccountNo?: string;
+  ifscCode?: string;
+  upiId?: string;
+  qrCodeUrl?: string;
+  isDefaultQr?: boolean;
   openingBalance: number;
   openingBalanceDate?: string; // YYYY-MM-DD as-on date for opening balance
   isActive: boolean;
@@ -284,6 +291,8 @@ export interface Sale {
   billTotal: number;
   recdCash: number;
   recdUpi: number;
+  upiSupplierId?: string;
+  upiSupplierName?: string;
   balanceDue?: number; // Unpaid credit balance (billTotal - (recdCash + recdUpi))
   isCreditSale?: boolean; // True if total paid < bill total
   notes?: string;

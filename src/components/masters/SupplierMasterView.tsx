@@ -3,8 +3,9 @@ import { db } from '../../db/db';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { Supplier } from '../../types';
-import { Search, Plus, Printer, Keyboard } from 'lucide-react';
+import { Search, Plus, Printer, Keyboard, Upload, Trash2, QrCode } from 'lucide-react';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { uploadQrToVercelBlob } from '../../utils/blobUpload';
 
 export const SupplierMasterView: React.FC = () => {
   const { refreshKey, showToast, showAlert, openSupplierLedger } = useApp();
@@ -30,6 +31,14 @@ export const SupplierMasterView: React.FC = () => {
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
   const [mailId, setMailId] = useState('');
+  const [whatsappNo, setWhatsappNo] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [bankAccountNo, setBankAccountNo] = useState('');
+  const [ifscCode, setIfscCode] = useState('');
+  const [upiId, setUpiId] = useState('');
+  const [qrCodeUrl, setQrCodeUrl] = useState('');
+  const [isDefaultQr, setIsDefaultQr] = useState(false);
+  const [isUploadingQr, setIsUploadingQr] = useState(false);
   const [openingBalance, setOpeningBalance] = useState<string>('0');
   const [openingBalanceDate, setOpeningBalanceDate] = useState<string>('2026-04-01');
 
@@ -73,6 +82,13 @@ export const SupplierMasterView: React.FC = () => {
     setCity(supplier.city || '');
     setState(supplier.state || '');
     setMailId(supplier.email || '');
+    setWhatsappNo(supplier.whatsappNo || supplier.propPhone || '');
+    setBankName(supplier.bankName || '');
+    setBankAccountNo(supplier.bankAccountNo || '');
+    setIfscCode(supplier.ifscCode || '');
+    setUpiId(supplier.upiId || '');
+    setQrCodeUrl(supplier.qrCodeUrl || '');
+    setIsDefaultQr(Boolean(supplier.isDefaultQr));
     setOpeningBalance(supplier.openingBalance !== undefined ? String(supplier.openingBalance) : '0');
     setOpeningBalanceDate(supplier.openingBalanceDate || (supplier.createdAt ? supplier.createdAt.split('T')[0] : '2026-04-01'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -97,8 +113,32 @@ export const SupplierMasterView: React.FC = () => {
     setCity('');
     setState('');
     setMailId('');
+    setWhatsappNo('');
+    setBankName('');
+    setBankAccountNo('');
+    setIfscCode('');
+    setUpiId('');
+    setQrCodeUrl('');
+    setIsDefaultQr(false);
     setOpeningBalance('0');
     setOpeningBalanceDate('2026-04-01');
+  };
+
+  const handleQrFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingQr(true);
+    setIsTouched(true);
+    try {
+      const url = await uploadQrToVercelBlob(file);
+      setQrCodeUrl(url);
+      showToast('QR Code image uploaded to Vercel Blob!', 'success');
+    } catch (err: any) {
+      showAlert(err?.message || 'Failed to upload QR code image to Vercel Blob.', 'Upload Error', 'error');
+    } finally {
+      setIsUploadingQr(false);
+      e.target.value = '';
+    }
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -121,10 +161,17 @@ export const SupplierMasterView: React.FC = () => {
       city: city.trim(),
       state: state.trim(),
       phone: mobile1.trim(),
+      whatsappNo: whatsappNo.trim(),
       phone2: mobile2.trim(),
       contactPerson1: contactPerson1.trim(),
       contactPerson2: contactPerson2.trim(),
       email: mailId.trim(),
+      bankName: bankName.trim(),
+      bankAccountNo: bankAccountNo.trim(),
+      ifscCode: ifscCode.trim().toUpperCase(),
+      upiId: upiId.trim(),
+      qrCodeUrl: qrCodeUrl.trim(),
+      isDefaultQr: isDefaultQr,
       openingBalance: openingBalance !== '' ? Number(openingBalance) : 0,
       openingBalanceDate: openingBalanceDate || '2026-04-01',
       isActive: true,
@@ -332,293 +379,296 @@ export const SupplierMasterView: React.FC = () => {
             e.stopPropagation();
             setIsEditPromptOpen(true);
           } : undefined}
-          style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+          style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
         >
-          
-          {/* Row 1: Firm Name (wider) & Gst No. */}
-          <div className="form-grid-2col">
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Firm Name *
-              </label>
-              <input
-                ref={firmNameInputRef}
-                type="text"
-                className="input-text-clean"
-                value={firmName}
-                onChange={e => {
-                  setIsTouched(true);
-                  setFirmName(e.target.value);
-                }}
-                placeholder="e.g. KONARK RAW MATERIALS"
-                required
-                style={{ fontWeight: 800 }}
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Gst No.
-              </label>
-              <input
-                type="text"
-                className="input-text-clean"
-                value={gstNo}
-                onChange={e => {
-                  setIsTouched(true);
-                  setGstNo(e.target.value);
-                }}
-                placeholder="e.g. 07AAACK9988K1Z9"
-                style={{ fontFamily: 'monospace' }}
-              />
-            </div>
-          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 260px', gap: '24px', alignItems: 'start' }}>
+            {/* LEFT COLUMN: Supplier Details + Bank + UPI + QR Upload */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>Firm Name :</label>
+                <input
+                  ref={firmNameInputRef}
+                  type="text"
+                  className="input-text-clean"
+                  value={firmName}
+                  onChange={e => { setIsTouched(true); setFirmName(e.target.value); }}
+                  placeholder="e.g. KONARK RAW MATERIALS"
+                  required
+                  style={{ fontWeight: 800 }}
+                />
+              </div>
 
-          {/* Row 2: Prop. Name & Prop. Phone */}
-          <div className="form-grid-2col">
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Prop. Name
-              </label>
-              <input
-                type="text"
-                className="input-text-clean"
-                value={propName}
-                onChange={e => {
-                  setIsTouched(true);
-                  setPropName(e.target.value);
-                }}
-                placeholder="e.g. Rajesh Agarwal"
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Prop. Phone
-              </label>
-              <input
-                type="tel"
-                className="input-text-clean"
-                value={propPhone}
-                onChange={e => {
-                  setIsTouched(true);
-                  setPropPhone(e.target.value);
-                }}
-                placeholder="Proprietor direct number"
-              />
-            </div>
-          </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>Gst. No :</label>
+                <input
+                  type="text"
+                  className="input-text-clean"
+                  value={gstNo}
+                  onChange={e => { setIsTouched(true); setGstNo(e.target.value); }}
+                  placeholder="e.g. 07AAACK9988K1Z9"
+                  style={{ fontFamily: 'monospace' }}
+                />
+              </div>
 
-          {/* Row 3: Contact Person 1 & Mobile 1 */}
-          <div className="form-grid-2col">
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Contact 1 (Person / Ref)
-              </label>
-              <input
-                type="text"
-                className="input-text-clean"
-                value={contactPerson1}
-                onChange={e => {
-                  setIsTouched(true);
-                  setContactPerson1(e.target.value);
-                }}
-                placeholder="e.g. Sales Manager / Desk"
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Mobile 1
-              </label>
-              <input
-                type="tel"
-                className="input-text-clean"
-                value={mobile1}
-                onChange={e => {
-                  setIsTouched(true);
-                  setMobile1(e.target.value);
-                }}
-                placeholder="Primary contact phone"
-              />
-            </div>
-          </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>Prop. Name :</label>
+                <input
+                  type="text"
+                  className="input-text-clean"
+                  value={propName}
+                  onChange={e => { setIsTouched(true); setPropName(e.target.value); }}
+                  placeholder="e.g. Rajesh Agarwal"
+                />
+              </div>
 
-          {/* Row 4: Contact Person 2 & Mobile 2 */}
-          <div className="form-grid-2col">
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Contact 2 (Person / Ref)
-              </label>
-              <input
-                type="text"
-                className="input-text-clean"
-                value={contactPerson2}
-                onChange={e => {
-                  setIsTouched(true);
-                  setContactPerson2(e.target.value);
-                }}
-                placeholder="e.g. Logistics / Dispatch"
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Mobile 2
-              </label>
-              <input
-                type="tel"
-                className="input-text-clean"
-                value={mobile2}
-                onChange={e => {
-                  setIsTouched(true);
-                  setMobile2(e.target.value);
-                }}
-                placeholder="Alternate contact phone"
-              />
-            </div>
-          </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>Whatsapp No :</label>
+                <input
+                  type="tel"
+                  className="input-text-clean"
+                  value={whatsappNo}
+                  onChange={e => { setIsTouched(true); setWhatsappNo(e.target.value); }}
+                  placeholder="e.g. WhatsApp number"
+                />
+              </div>
 
-          {/* Row 5: Address, Block, Distt */}
-          <div className="form-grid-3col">
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Address
-              </label>
-              <input
-                type="text"
-                className="input-text-clean"
-                value={address}
-                onChange={e => {
-                  setIsTouched(true);
-                  setAddress(e.target.value);
-                }}
-                placeholder="e.g. Industrial Area Phase-2"
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Block
-              </label>
-              <input
-                type="text"
-                className="input-text-clean"
-                value={block}
-                onChange={e => {
-                  setIsTouched(true);
-                  setBlock(e.target.value);
-                }}
-                placeholder="e.g. B-Block"
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Distt.
-              </label>
-              <input
-                type="text"
-                className="input-text-clean"
-                value={distt}
-                onChange={e => {
-                  setIsTouched(true);
-                  setDistt(e.target.value);
-                }}
-                placeholder="e.g. Central"
-              />
-            </div>
-          </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>Mobile No :</label>
+                <input
+                  type="tel"
+                  className="input-text-clean"
+                  value={mobile1}
+                  onChange={e => { setIsTouched(true); setMobile1(e.target.value); }}
+                  placeholder="e.g. Primary mobile number"
+                />
+              </div>
 
-          {/* Row 6: CITY, State, Mail ID */}
-          <div className="form-grid-3col">
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                CITY
-              </label>
-              <input
-                type="text"
-                className="input-text-clean"
-                value={city}
-                onChange={e => {
-                  setIsTouched(true);
-                  setCity(e.target.value);
-                }}
-                placeholder="e.g. Delhi"
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                State
-              </label>
-              <input
-                type="text"
-                className="input-text-clean"
-                value={state}
-                onChange={e => {
-                  setIsTouched(true);
-                  setState(e.target.value);
-                }}
-                placeholder="e.g. Delhi NCR"
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.88rem', marginBottom: '4px' }}>
-                Mail id
-              </label>
-              <input
-                type="email"
-                className="input-text-clean"
-                value={mailId}
-                onChange={e => {
-                  setIsTouched(true);
-                  setMailId(e.target.value);
-                }}
-                placeholder="e.g. konarkmaterials@gmail.com"
-              />
-            </div>
-          </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'start', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem', paddingTop: '6px' }}>Address :</label>
+                <textarea
+                  className="input-text-clean"
+                  rows={2}
+                  value={address}
+                  onChange={e => { setIsTouched(true); setAddress(e.target.value); }}
+                  placeholder="e.g. Industrial Area Phase-2"
+                  style={{ resize: 'vertical' }}
+                />
+              </div>
 
-          {/* Row 7: Opening Balance & Effective Date */}
-          <div className="form-grid-3col" style={{ background: '#F8FAFC', border: '1.5px solid #CBD5E1', borderRadius: '10px', padding: '14px 16px', alignItems: 'center' }}>
-            <div>
-              <label style={{ display: 'block', fontWeight: 900, fontSize: '0.9rem', color: '#1E293B', marginBottom: '2px' }}>
-                Opening Balance / Previous Dues
-              </label>
-              <span style={{ fontSize: '0.78rem', color: '#64748B', fontWeight: 600 }}>
-                Initial payable balance brought forward from past accounts
-              </span>
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr auto 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>City :</label>
+                <input
+                  type="text"
+                  className="input-text-clean"
+                  value={city}
+                  onChange={e => { setIsTouched(true); setCity(e.target.value); }}
+                  placeholder="e.g. Delhi"
+                />
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>State :</label>
+                <input
+                  type="text"
+                  className="input-text-clean"
+                  value={state}
+                  onChange={e => { setIsTouched(true); setState(e.target.value); }}
+                  placeholder="e.g. Delhi NCR"
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>Bank Name :</label>
+                <input
+                  type="text"
+                  className="input-text-clean"
+                  value={bankName}
+                  onChange={e => { setIsTouched(true); setBankName(e.target.value); }}
+                  placeholder="e.g. HDFC Bank"
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>Bank Ac No :</label>
+                <input
+                  type="text"
+                  className="input-text-clean"
+                  value={bankAccountNo}
+                  onChange={e => { setIsTouched(true); setBankAccountNo(e.target.value); }}
+                  placeholder="e.g. 50200012345678"
+                  style={{ fontFamily: 'monospace' }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>Ifsc Code :</label>
+                <input
+                  type="text"
+                  className="input-text-clean"
+                  value={ifscCode}
+                  onChange={e => { setIsTouched(true); setIfscCode(e.target.value); }}
+                  placeholder="e.g. HDFC0001234"
+                  style={{ fontFamily: 'monospace', textTransform: 'uppercase' }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>UPI ID :</label>
+                <input
+                  type="text"
+                  className="input-text-clean"
+                  value={upiId}
+                  onChange={e => { setIsTouched(true); setUpiId(e.target.value); }}
+                  placeholder="e.g. supplier@ybl"
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>Upload QR File :</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      background: isUploadingQr ? '#E5E7EB' : '#F3F4F6',
+                      border: '1.5px solid #000000',
+                      borderRadius: '6px',
+                      padding: '5px 12px',
+                      fontWeight: 800,
+                      fontSize: '0.82rem',
+                      cursor: isUploadingQr ? 'wait' : 'pointer'
+                    }}
+                  >
+                    <Upload size={14} />
+                    <span>{isUploadingQr ? 'Uploading...' : qrCodeUrl ? 'Change QR Image' : 'Choose QR Image'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleQrFileUpload}
+                      disabled={isUploadingQr}
+                      style={{ display: 'none' }}
+                    />
+                  </label>
+                  {qrCodeUrl && (
+                    <button
+                      type="button"
+                      onClick={() => { setIsTouched(true); setQrCodeUrl(''); }}
+                      style={{
+                        background: '#FEE2E2',
+                        color: '#DC2626',
+                        border: '1px solid #FCA5A5',
+                        borderRadius: '6px',
+                        padding: '4px 8px',
+                        fontWeight: 800,
+                        fontSize: '0.75rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px'
+                      }}
+                    >
+                      <Trash2 size={12} /> Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '135px 1fr', alignItems: 'center', gap: '10px' }}>
+                <label style={{ fontWeight: 800, fontSize: '0.88rem' }}>Set Default QR/UPI :</label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: 800, fontSize: '0.85rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={isDefaultQr}
+                    onChange={e => { setIsTouched(true); setIsDefaultQr(e.target.checked); }}
+                    style={{ width: '18px', height: '18px', accentColor: '#002B99' }}
+                  />
+                  <span style={{ color: isDefaultQr ? '#15803D' : '#4B5563' }}>
+                    {isDefaultQr ? 'Default QR/UPI Active (Used when supplier has no QR)' : 'Make this the Default QR/UPI for Sales'}
+                  </span>
+                </label>
+              </div>
             </div>
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', color: '#475569', marginBottom: '4px' }}>
-                Opening Balance (₹)
-              </label>
-              <input
-                type="number"
-                step="any"
-                className="input-text-clean"
-                value={openingBalance}
-                onChange={e => {
-                  setIsTouched(true);
-                  setOpeningBalance(e.target.value);
+
+            {/* RIGHT COLUMN: Opening Balance + QR Code Preview */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div style={{ background: '#F8FAFC', border: '1.5px solid #CBD5E1', borderRadius: '10px', padding: '12px' }}>
+                <div style={{ fontWeight: 900, fontSize: '0.88rem', color: '#1E293B', marginBottom: '2px' }}>
+                  Opening Balance / Previous Dues
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 600, marginBottom: '10px' }}>
+                  Initial payable balance brought forward from past accounts
+                </div>
+
+                <label style={{ display: 'block', fontWeight: 800, fontSize: '0.78rem', color: '#475569', marginBottom: '3px' }}>
+                  Opening Balance (₹)
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  className="input-text-clean"
+                  value={openingBalance}
+                  onChange={e => { setIsTouched(true); setOpeningBalance(e.target.value); }}
+                  placeholder="0"
+                  style={{ fontWeight: 900, fontSize: '1.05rem', color: '#002B99', textAlign: 'right', marginBottom: '10px' }}
+                />
+
+                <label style={{ display: 'block', fontWeight: 800, fontSize: '0.78rem', color: '#475569', marginBottom: '3px' }}>
+                  As-On / Effective Date
+                </label>
+                <input
+                  type="date"
+                  className="input-text-clean"
+                  value={openingBalanceDate}
+                  onChange={e => { setIsTouched(true); setOpeningBalanceDate(e.target.value); }}
+                  style={{ fontWeight: 800, fontSize: '0.88rem' }}
+                />
+              </div>
+
+              {/* QR Code Preview Box */}
+              <div
+                style={{
+                  background: '#FFFFFF',
+                  border: '2px solid #000000',
+                  borderRadius: '10px',
+                  padding: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  minHeight: '210px',
+                  textAlign: 'center'
                 }}
-                placeholder="0"
-                style={{ fontWeight: 900, fontSize: '1.05rem', color: '#002B99', textAlign: 'right' }}
-              />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.82rem', color: '#475569', marginBottom: '4px' }}>
-                As-On / Effective Date
-              </label>
-              <input
-                type="date"
-                className="input-text-clean"
-                value={openingBalanceDate}
-                onChange={e => {
-                  setIsTouched(true);
-                  setOpeningBalanceDate(e.target.value);
-                }}
-                style={{ fontWeight: 800, fontSize: '0.92rem' }}
-              />
+              >
+                {qrCodeUrl ? (
+                  <>
+                    <img
+                      src={qrCodeUrl}
+                      alt="Supplier Payment QR Code"
+                      style={{ width: '175px', height: '175px', objectFit: 'contain', borderRadius: '6px' }}
+                    />
+                    {upiId && (
+                      <div style={{ marginTop: '6px', fontSize: '0.78rem', fontWeight: 800, color: '#002B99' }}>
+                        {upiId}
+                      </div>
+                    )}
+                    {isDefaultQr && (
+                      <span style={{ marginTop: '4px', fontSize: '0.72rem', fontWeight: 900, background: '#DCFCE7', color: '#166534', padding: '2px 8px', borderRadius: '10px' }}>
+                        ★ DEFAULT QR
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <div style={{ color: '#9CA3AF', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                    <QrCode size={56} strokeWidth={1.5} />
+                    <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>
+                      {isUploadingQr ? 'Uploading QR...' : 'No QR Code Uploaded'}
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
           {/* Customer Action Buttons: Del, Large Save, Print */}
-          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '20px', flexWrap: 'wrap', marginTop: '24px' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '20px', flexWrap: 'wrap', marginTop: '12px' }}>
             <button
               type="button"
               className="btn-customer-action-pill"
