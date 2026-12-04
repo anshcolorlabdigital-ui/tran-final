@@ -158,6 +158,7 @@ export const ItemMasterView: React.FC = () => {
   const [openingStock, setOpeningStock] = useState('0');
   const [isViewOnly, setIsViewOnly] = useState(false);
   const [isEditPromptOpen, setIsEditPromptOpen] = useState(false);
+  const [isSaveConfirmOpen, setIsSaveConfirmOpen] = useState(false);
   const [isExcelImportOpen, setIsExcelImportOpen] = useState(false);
 
   // Live Unit A Calculation
@@ -437,6 +438,13 @@ export const ItemMasterView: React.FC = () => {
       return;
     }
 
+    // Ask for confirmation before creating/updating item
+    setIsSaveConfirmOpen(true);
+  };
+
+  const executeSaveItem = () => {
+    setIsSaveConfirmOpen(false);
+    const finalSno = sno.trim() || StockEngine.getNextItemSno();
     const supObj = suppliers.find(s => s.id === supplierId);
 
     const itemRecord: Item = {
@@ -624,6 +632,29 @@ export const ItemMasterView: React.FC = () => {
     ? 'is-creating-green'
     : 'is-initial-blue';
 
+  const handleFormKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if (e.key === 'Enter') {
+      const target = e.target as HTMLElement;
+      if (target.tagName !== 'BUTTON' && target.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        setIsNameDropdownOpen(false);
+        const form = e.currentTarget;
+        const focusable = Array.from(
+          form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
+            'input:not([disabled]):not([readonly]):not([type="hidden"]):not([type="checkbox"]), select:not([disabled]), button[type="submit"]'
+          )
+        );
+        const index = focusable.indexOf(target as any);
+        if (index > -1 && index < focusable.length - 1) {
+          focusable[index + 1]?.focus();
+          if ('select' in focusable[index + 1]) {
+            (focusable[index + 1] as HTMLInputElement).select?.();
+          }
+        }
+      }
+    }
+  };
+
   return (
     <div className="content-panel-grey">
       {/* Top Header Strip */}
@@ -694,7 +725,7 @@ export const ItemMasterView: React.FC = () => {
           margin: '0 auto 24px'
         }}
       >
-        <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <form onSubmit={handleSave} onKeyDown={handleFormKeyDown} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           {/* Top Toggles Bar matching mockup */}
           <div
             style={{
@@ -1968,6 +1999,21 @@ export const ItemMasterView: React.FC = () => {
         message="Would you like to edit this item record?"
         confirmText="Yes, Edit"
         cancelText="Keep View Only"
+      />
+
+      {/* Save Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={isSaveConfirmOpen}
+        onClose={() => setIsSaveConfirmOpen(false)}
+        onConfirm={executeSaveItem}
+        title={selectedItemId ? 'Confirm Update Item?' : 'Confirm Create Item?'}
+        message={
+          selectedItemId
+            ? `Are you sure you want to update "${name.trim().toUpperCase()}"?`
+            : `Are you sure you want to create new item "${name.trim().toUpperCase()}"?`
+        }
+        confirmText={selectedItemId ? 'Yes, Update' : 'Yes, Create'}
+        cancelText="No"
       />
 
       {/* Delete Confirmation */}

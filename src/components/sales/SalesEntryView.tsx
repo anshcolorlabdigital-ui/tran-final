@@ -91,6 +91,7 @@ export const SalesEntryView: React.FC = () => {
   const [unitAProfAm, setUnitAProfAm] = useState<string>('0');
   const [unitAProfDeal, setUnitAProfDeal] = useState<string>('0');
   const [unitAQty, setUnitAQty] = useState<string>('1');
+  const [customUnitARate, setCustomUnitARate] = useState<string>('');
   const [customUnitAAmount, setCustomUnitAAmount] = useState<string>('');
 
   // Unit B Pricing State
@@ -99,6 +100,7 @@ export const SalesEntryView: React.FC = () => {
   const [unitBProfAm, setUnitBProfAm] = useState<string>('0');
   const [unitBProfDeal, setUnitBProfDeal] = useState<string>('0');
   const [unitBQty, setUnitBQty] = useState<string>('1');
+  const [customUnitBRate, setCustomUnitBRate] = useState<string>('');
   const [customUnitBAmount, setCustomUnitBAmount] = useState<string>('');
 
   // Items added to the bill
@@ -249,6 +251,10 @@ export const SalesEntryView: React.FC = () => {
   const handleItemSelect = (itemId: string) => {
     setIsTouched(true);
     setSelectedItemId(itemId);
+    setCustomUnitARate('');
+    setCustomUnitAAmount('');
+    setCustomUnitBRate('');
+    setCustomUnitBAmount('');
     const found = items.find(i => i.id === itemId);
     if (found) {
       const uA = found.unitA || {
@@ -312,9 +318,11 @@ export const SalesEntryView: React.FC = () => {
       };
     }
     const uA = selectedItemObj.unitA;
-    const saleRate = uA?.salePrice ?? selectedItemObj.saleRate ?? 0;
-    const mrpRate = uA?.mrp ?? selectedItemObj.mrp ?? saleRate;
-    const effectiveRate = isDealer ? saleRate : (mrpRate || saleRate);
+    const baseSaleRate = uA?.salePrice ?? selectedItemObj.saleRate ?? 0;
+    const baseMrpRate = uA?.mrp ?? selectedItemObj.mrp ?? baseSaleRate;
+    const effectiveRate = customUnitARate !== '' ? (Number(customUnitARate) || 0) : (isDealer ? baseSaleRate : (baseMrpRate || baseSaleRate));
+    const saleRate = isDealer && customUnitARate !== '' ? effectiveRate : baseSaleRate;
+    const mrpRate = !isDealer && customUnitARate !== '' ? effectiveRate : baseMrpRate;
     const qty = Number(unitAQty) || 0;
     const amount = Number((effectiveRate * qty).toFixed(2));
     const basic = uA?.basicPrice ?? selectedItemObj.purchaseRate ?? 0;
@@ -335,7 +343,7 @@ export const SalesEntryView: React.FC = () => {
       qty,
       amount
     };
-  }, [selectedItemObj, unitAQty, isDealer]);
+  }, [selectedItemObj, unitAQty, isDealer, customUnitARate]);
 
   const calculatedUnitBPricing = useMemo(() => {
     if (!selectedItemObj || !selectedItemObj.unitB) {
@@ -354,9 +362,11 @@ export const SalesEntryView: React.FC = () => {
       };
     }
     const uB = selectedItemObj.unitB;
-    const saleRate = uB.salePrice ?? 0;
-    const mrpRate = uB.mrp ?? saleRate;
-    const effectiveRate = isDealer ? saleRate : (mrpRate || saleRate);
+    const baseSaleRate = uB.salePrice ?? 0;
+    const baseMrpRate = uB.mrp ?? baseSaleRate;
+    const effectiveRate = customUnitBRate !== '' ? (Number(customUnitBRate) || 0) : (isDealer ? baseSaleRate : (baseMrpRate || baseSaleRate));
+    const saleRate = isDealer && customUnitBRate !== '' ? effectiveRate : baseSaleRate;
+    const mrpRate = !isDealer && customUnitBRate !== '' ? effectiveRate : baseMrpRate;
     const qty = Number(unitBQty) || 0;
     const amount = Number((effectiveRate * qty).toFixed(2));
     const basic = uB.basicPrice ?? 0;
@@ -377,7 +387,7 @@ export const SalesEntryView: React.FC = () => {
       qty,
       amount
     };
-  }, [selectedItemObj, unitBQty, isDealer]);
+  }, [selectedItemObj, unitBQty, isDealer, customUnitBRate]);
 
   // Live displayed amounts allowing manual override
   const displayedUnitAAmount = customUnitAAmount !== '' ? customUnitAAmount : String(calculatedUnitAPricing.amount);
@@ -448,6 +458,7 @@ export const SalesEntryView: React.FC = () => {
     // Reset item input and immediately focus ItemSearchSelect for the next product!
     setSelectedItemId('');
     setUnitAQty('1');
+    setCustomUnitARate('');
     setCustomUnitAAmount('');
     setTimeout(() => {
       itemSearchRef.current?.focus();
@@ -510,6 +521,7 @@ export const SalesEntryView: React.FC = () => {
     // Reset item input and immediately focus ItemSearchSelect for next product
     setSelectedItemId('');
     setUnitBQty('1');
+    setCustomUnitBRate('');
     setCustomUnitBAmount('');
     setTimeout(() => {
       itemSearchRef.current?.focus();
@@ -588,7 +600,9 @@ export const SalesEntryView: React.FC = () => {
     setIsUpiManualOverride(false);
     setUpiSupplierId(defaultQrSupplier?.id || '');
     setSelectedItemId('');
+    setCustomUnitARate('');
     setCustomUnitAAmount('');
+    setCustomUnitBRate('');
     setCustomUnitBAmount('');
     setEditingItemIndex(null);
     setManualRoundUp(null);
@@ -1025,19 +1039,31 @@ export const SalesEntryView: React.FC = () => {
                     Sale Price ★ (Dealer)
                   </label>
                   <input
-                    type="text"
-                    readOnly
+                    type="number"
+                    step="any"
                     className="input-text-clean"
-                    value={calculatedUnitAPricing.salePrice}
+                    value={customUnitARate !== '' ? customUnitARate : calculatedUnitAPricing.salePrice}
+                    onChange={e => {
+                      setIsTouched(true);
+                      setCustomUnitARate(e.target.value);
+                      setCustomUnitAAmount('');
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        unitAQtyInputRef.current?.focus();
+                        unitAQtyInputRef.current?.select();
+                      }
+                    }}
                     style={{
                       textAlign: 'center',
-                      background: '#F5F3FF',
+                      background: '#FFFFFF',
                       borderColor: '#8B5CF6',
                       color: '#6D28D9',
                       padding: '4px',
-                      fontWeight: 800
+                      fontWeight: 900
                     }}
-                    title="Dealer rate applied to bill"
+                    title="Click to edit Dealer Sale Price"
                   />
                 </div>
               ) : (
@@ -1046,19 +1072,31 @@ export const SalesEntryView: React.FC = () => {
                     MRP ★ {selectedParty?.partyType === 'AMATEUR' ? '(Amateur)' : ''}
                   </label>
                   <input
-                    type="text"
-                    readOnly
+                    type="number"
+                    step="any"
                     className="input-text-clean"
-                    value={calculatedUnitAPricing.mrp}
+                    value={customUnitARate !== '' ? customUnitARate : calculatedUnitAPricing.mrp}
+                    onChange={e => {
+                      setIsTouched(true);
+                      setCustomUnitARate(e.target.value);
+                      setCustomUnitAAmount('');
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        unitAQtyInputRef.current?.focus();
+                        unitAQtyInputRef.current?.select();
+                      }
+                    }}
                     style={{
                       textAlign: 'center',
-                      background: '#EFF6FF',
+                      background: '#FFFFFF',
                       borderColor: '#3B82F6',
                       color: '#1D4ED8',
                       padding: '4px',
-                      fontWeight: 800
+                      fontWeight: 900
                     }}
-                    title="Amateur / Retail MRP applied to bill"
+                    title="Click to edit MRP"
                   />
                 </div>
               )}
@@ -1170,19 +1208,31 @@ export const SalesEntryView: React.FC = () => {
                       Sale Price ★ (Dealer)
                     </label>
                     <input
-                      type="text"
-                      readOnly
+                      type="number"
+                      step="any"
                       className="input-text-clean"
-                      value={calculatedUnitBPricing.salePrice}
+                      value={customUnitBRate !== '' ? customUnitBRate : calculatedUnitBPricing.salePrice}
+                      onChange={e => {
+                        setIsTouched(true);
+                        setCustomUnitBRate(e.target.value);
+                        setCustomUnitBAmount('');
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          unitBQtyInputRef.current?.focus();
+                          unitBQtyInputRef.current?.select();
+                        }
+                      }}
                       style={{
                         textAlign: 'center',
-                        background: '#F5F3FF',
+                        background: '#FFFFFF',
                         borderColor: '#8B5CF6',
                         color: '#6D28D9',
                         padding: '4px',
-                        fontWeight: 800
+                        fontWeight: 900
                       }}
-                      title="Dealer rate applied to bill"
+                      title="Click to edit Dealer Sale Price"
                     />
                   </div>
                 ) : (
@@ -1191,19 +1241,31 @@ export const SalesEntryView: React.FC = () => {
                       MRP ★ {selectedParty?.partyType === 'AMATEUR' ? '(Amateur)' : ''}
                     </label>
                     <input
-                      type="text"
-                      readOnly
+                      type="number"
+                      step="any"
                       className="input-text-clean"
-                      value={calculatedUnitBPricing.mrp}
+                      value={customUnitBRate !== '' ? customUnitBRate : calculatedUnitBPricing.mrp}
+                      onChange={e => {
+                        setIsTouched(true);
+                        setCustomUnitBRate(e.target.value);
+                        setCustomUnitBAmount('');
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          unitBQtyInputRef.current?.focus();
+                          unitBQtyInputRef.current?.select();
+                        }
+                      }}
                       style={{
                         textAlign: 'center',
-                        background: '#EFF6FF',
+                        background: '#FFFFFF',
                         borderColor: '#3B82F6',
                         color: '#1D4ED8',
                         padding: '4px',
-                        fontWeight: 800
+                        fontWeight: 900
                       }}
-                      title="Amateur / Retail MRP applied to bill"
+                      title="Click to edit MRP"
                     />
                   </div>
                 )}
