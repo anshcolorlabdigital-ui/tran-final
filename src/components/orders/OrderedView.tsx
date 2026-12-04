@@ -1,11 +1,15 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../db/db';
-import { SupplierOrder, OrderStatus } from '../../types';
+import { SupplierOrder, OrderStatus, OrderItem } from '../../types';
 import { formatDateToDisplay } from '../../utils/dateUtils';
 import { OrderReceiptModal } from './OrderReceiptModal';
 import { ReceiptData } from '../../utils/shareUtils';
 import { useAuth } from '../../context/AuthContext';
+import { Modal } from '../common/Modal';
+import { SearchableSelect, SearchableSelectOption } from '../common/SearchableSelect';
+import { ItemSearchSelect } from '../common/ItemSearchSelect';
+import { StockEngine } from '../../db/stockEngine';
 import {
   Share2,
   PackageCheck,
@@ -17,7 +21,9 @@ import {
   StickyNote,
   ArrowRight,
   PlusCircle,
-  Keyboard
+  Keyboard,
+  Pencil,
+  Plus
 } from 'lucide-react';
 
 export const OrderedView: React.FC = () => {
@@ -27,6 +33,26 @@ export const OrderedView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'RECEIVED' | 'ALL'>('ACTIVE');
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptData | null>(null);
+
+  // Edit Order Modal State
+  const [editingOrder, setEditingOrder] = useState<SupplierOrder | null>(null);
+  const [editOrderDate, setEditOrderDate] = useState<string>('');
+  const [editSupplierId, setEditSupplierId] = useState<string>('');
+  const [editNotes, setEditNotes] = useState<string>('');
+  const [editItems, setEditItems] = useState<OrderItem[]>([]);
+  const [newAddItemId, setNewAddItemId] = useState<string>('');
+  const [newAddQty, setNewAddQty] = useState<string>('1');
+
+  const suppliersList = useMemo(() => db.getSuppliers().filter(s => s.isActive !== false), [refreshKey]);
+  const itemsList = useMemo(() => db.getItems().filter(i => i.isActive !== false), [refreshKey]);
+
+  const supplierOptions = useMemo<SearchableSelectOption[]>(() => {
+    return suppliersList.map(s => ({
+      id: s.id,
+      label: s.name,
+      subLabel: `${s.city || ''} ${s.phone || ''}`.trim()
+    }));
+  }, [suppliersList]);
 
   // Fetch all placed supplier orders
   const orders = useMemo<SupplierOrder[]>(() => {
@@ -133,6 +159,147 @@ export const OrderedView: React.FC = () => {
       db.deleteOrder(order.id);
       showToast(`Order #${order.orderNumber} deleted`, 'info');
     }
+  };
+
+  // Handler: Open Edit Order Modal
+  const handleOpenEditOrder = (order: SupplierOrder) => {
+    if (!hasPermission('MANAGE_ORDERS')) {
+      showToast('You do not have permission to edit orders', 'error');
+      return;
+    }
+    setEditingOrder(order);
+    setEditOrderDate(order.orderDate);
+    setEditSupplierId(order.supplierId);
+    setEditNotes(order.notes || '');
+    setEditItems(
+      order.items.map(it => ({
+        ...it,
+        supplierId: it.supplierId || order.supplierId,
+        supplierName: it.supplierName || order.supplierName
+      }))
+    );
+    setNewAddItemId('');
+    setNewAddQty('1');
+  };
+
+  const handleEditItemQtyChange = (idx: number, qtyVal: string) => {
+    const qty = Math.max(0, Number(qtyVal) || 0);
+    setEditItems(prev => prev.map((it, i) => (i === idx ? { ...it, orderedQty: qty } : it)));
+  };
+
+  const handleEditItemSupplierChange = (idx: number, supId: string) => {
+    const sup = suppliersList.find(s => s.id === supId);
+    setEditItems(prev =>
+      prev.map((it, i) =>
+        i === idx
+          ? {
+              ...it,
+              supplierId: supId,
+              supplierName: sup?.name || it.supplierName || ''
+            }
+          : it
+      )
+    );
+  };
+
+  const handleRemoveEditItem = (idx: number) => {
+    setEditItems(prev => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleAddItemToEditOrder = () => {
+    if (!newAddItemId) {
+      showToast('Please select an item to add', 'error');
+      return;
+    }
+    const qty = Number(newAddQty);
+    if (!qty || qty <= 0) {
+      showToast('Quantity must be greater than 0', 'error');
+      return;
+    }
+    const item = itemsList.find(i => i.id === newAddItemId);
+    if (!item) return;
+
+    const itemSupId = item.supplierId || editSupplierId;
+    const itemSup = suppliersList.find(s => s.id === itemSupId);
+
+    setEditItems(prev => [
+      ...prev,
+      {
+        id: `ord-item-${Date.now()}-${Math.random()}`,
+        sno: item.sno || '',
+        itemId: item.id,
+        itemName: item.name,
+        description: item.description,
+        orderedQty: qty,
+        receivedQty: 0,
+        supplierId: itemSupId,
+        supplierName: itemSup?.name || item.supplierName || '',
+        orderDate: editOrderDate,
+        status: 'ORDERED'
+      }
+    ]);
+    setNewAddItemId('');
+    setNewAddQty('1');
+  };
+
+  const handleSaveEditedOrder = () => {
+    if (!editingOrder) return;
+    if (editItems.length === 0) {
+      showToast('Order must have at least one item', 'error');
+      return;
+    }
+
+    // Group items by supplierId (in case individual items were moved to another supplier)
+    const grouped = new Map<string, OrderItem[]>();
+    editItems.forEach(it => {
+      const supId = it.supplierId || editSupplierId;
+      if (!grouped.has(supId)) grouped.set(supId, []);
+      grouped.get(supId)!.push({
+        ...it,
+        orderDate: editOrderDate
+      });
+    });
+
+    const primarySupId = grouped.has(editSupplierId) ? editSupplierId : Array.from(grouped.keys())[0];
+    const primarySup = suppliersList.find(s => s.id === primarySupId);
+    const primaryItems = grouped.get(primarySupId) || [];
+
+    const updatedPrimaryOrder: SupplierOrder = {
+      ...editingOrder,
+      orderDate: editOrderDate,
+      supplierId: primarySupId,
+      supplierName: primarySup?.name || editingOrder.supplierName,
+      notes: editNotes.trim(),
+      items: primaryItems
+    };
+    db.saveOrder(updatedPrimaryOrder);
+
+    // If any items were assigned to other suppliers, create separate supplier-wise orders for them
+    let splitCount = 0;
+    grouped.forEach((itemsForSup, supId) => {
+      if (supId === primarySupId) return;
+      const sup = suppliersList.find(s => s.id === supId);
+      const newOrder: SupplierOrder = {
+        id: `ord-${Date.now()}-${splitCount++}`,
+        orderNumber: StockEngine.getNextBillNumber('ORDER'),
+        orderDate: editOrderDate,
+        supplierId: supId,
+        supplierName: sup?.name || itemsForSup[0]?.supplierName || 'Supplier',
+        status: 'ORDERED',
+        items: itemsForSup,
+        notes: editNotes.trim(),
+        createdAt: new Date().toISOString()
+      };
+      db.saveOrder(newOrder);
+    });
+
+    showToast(
+      splitCount > 0
+        ? `Order ${editingOrder.orderNumber} updated and split into ${splitCount + 1} supplier-wise orders!`
+        : `Order ${editingOrder.orderNumber} updated successfully!`,
+      'success'
+    );
+    setEditingOrder(null);
   };
 
   return (
@@ -400,6 +567,29 @@ export const OrderedView: React.FC = () => {
                       Share / View Slip
                     </button>
 
+                    {/* Edit Order Button */}
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditOrder(order)}
+                      style={{
+                        backgroundColor: '#FEF3C7',
+                        color: '#B45309',
+                        border: '1.5px solid #F59E0B',
+                        borderRadius: '20px',
+                        padding: '6px 16px',
+                        fontWeight: 800,
+                        fontSize: '0.85rem',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                      title="Edit order quantities, items, or supplier"
+                    >
+                      <Pencil size={14} />
+                      Edit
+                    </button>
+
                     {/* Delete Order Button */}
                     <button
                       type="button"
@@ -461,6 +651,179 @@ export const OrderedView: React.FC = () => {
           onClose={() => setSelectedReceipt(null)}
           receiptData={selectedReceipt}
         />
+      )}
+
+      {/* Edit Order Modal */}
+      {editingOrder && (
+        <Modal
+          isOpen={Boolean(editingOrder)}
+          onClose={() => setEditingOrder(null)}
+          title={`Edit Order #${editingOrder.orderNumber}`}
+          maxWidth="880px"
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="form-grid-2col">
+              <div>
+                <label style={{ display: 'block', fontWeight: 800, fontSize: '0.85rem', marginBottom: '4px' }}>
+                  Order Date
+                </label>
+                <input
+                  type="date"
+                  className="input-text-clean"
+                  value={editOrderDate}
+                  onChange={e => setEditOrderDate(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontWeight: 800, fontSize: '0.85rem', marginBottom: '4px' }}>
+                  Primary Order Supplier
+                </label>
+                <SearchableSelect
+                  options={supplierOptions}
+                  value={editSupplierId}
+                  onChange={val => {
+                    const oldSupId = editSupplierId;
+                    setEditSupplierId(val);
+                    const newSup = suppliersList.find(s => s.id === val);
+                    setEditItems(prev =>
+                      prev.map(it =>
+                        it.supplierId === oldSupId || !it.supplierId
+                          ? { ...it, supplierId: val, supplierName: newSup?.name || '' }
+                          : it
+                      )
+                    );
+                  }}
+                  placeholder="Select Supplier..."
+                />
+              </div>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.85rem', marginBottom: '4px' }}>
+                Remarks / Notes
+              </label>
+              <input
+                type="text"
+                className="input-text-clean"
+                value={editNotes}
+                onChange={e => setEditNotes(e.target.value)}
+                placeholder="Optional order notes or delivery instructions..."
+              />
+            </div>
+
+            {/* Add extra item to order */}
+            <div style={{ background: '#F3F4F6', border: '1px solid #D1D5DB', borderRadius: '8px', padding: '10px', display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: '220px' }}>
+                <label style={{ display: 'block', fontWeight: 800, fontSize: '0.78rem', marginBottom: '3px' }}>Add Item</label>
+                <ItemSearchSelect
+                  items={itemsList}
+                  selectedItemId={newAddItemId}
+                  onSelect={id => setNewAddItemId(id)}
+                  placeholder="Search item to add..."
+                />
+              </div>
+              <div style={{ width: '90px' }}>
+                <label style={{ display: 'block', fontWeight: 800, fontSize: '0.78rem', marginBottom: '3px' }}>Qty</label>
+                <input
+                  type="number"
+                  min="1"
+                  className="input-text-clean"
+                  value={newAddQty}
+                  onChange={e => setNewAddQty(e.target.value)}
+                  style={{ textAlign: 'center', fontWeight: 800, height: '38px' }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleAddItemToEditOrder}
+                className="btn-lime-action"
+                style={{ height: '38px', padding: '0 14px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+              >
+                <Plus size={15} /> Add
+              </button>
+            </div>
+
+            {/* Items Edit Table */}
+            <div className="table-responsive-wrapper">
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#D4C4FB', borderBottom: '2px solid #000000' }}>
+                    <th style={{ padding: '8px 10px', fontWeight: 900 }}>Item Name</th>
+                    <th style={{ padding: '8px 10px', fontWeight: 900, width: '210px' }}>Supplier</th>
+                    <th style={{ padding: '8px 10px', fontWeight: 900, width: '110px', textAlign: 'center' }}>Qty</th>
+                    <th style={{ padding: '8px 10px', fontWeight: 900, width: '60px', textAlign: 'center' }}>Del</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {editItems.map((it, idx) => (
+                    <tr key={it.id || idx} style={{ borderBottom: '1px solid #E5E7EB' }}>
+                      <td style={{ padding: '8px 10px', fontWeight: 800 }}>{it.itemName}</td>
+                      <td style={{ padding: '6px 10px' }}>
+                        <select
+                          className="input-text-clean"
+                          value={it.supplierId || editSupplierId}
+                          onChange={e => handleEditItemSupplierChange(idx, e.target.value)}
+                          style={{ fontSize: '0.8rem', fontWeight: 700, padding: '4px 6px' }}
+                        >
+                          {suppliersList.map(s => (
+                            <option key={s.id} value={s.id}>{s.name}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td style={{ padding: '6px 10px', textAlign: 'center' }}>
+                        <input
+                          type="number"
+                          min="1"
+                          step="any"
+                          className="input-text-clean"
+                          value={it.orderedQty}
+                          onChange={e => handleEditItemQtyChange(idx, e.target.value)}
+                          style={{ width: '85px', textAlign: 'center', fontWeight: 900, color: '#EA3943' }}
+                        />
+                      </td>
+                      <td style={{ padding: '6px 10px', textAlign: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveEditItem(idx)}
+                          style={{ background: 'transparent', border: 'none', color: '#DC2626', cursor: 'pointer' }}
+                          title="Remove item"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+              <button
+                type="button"
+                onClick={() => setEditingOrder(null)}
+                style={{
+                  padding: '8px 18px',
+                  borderRadius: '20px',
+                  border: '1px solid #9CA3AF',
+                  background: '#F3F4F6',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveEditedOrder}
+                className="btn-customer-save"
+                style={{ padding: '8px 28px', fontSize: '0.95rem' }}
+              >
+                Save Changes
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );
